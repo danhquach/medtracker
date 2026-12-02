@@ -83,6 +83,7 @@ beforeEach(() => {
   vi.mocked(meds.listSchedules).mockResolvedValue([sched])
   vi.mocked(profile.getProfile).mockResolvedValue(prof)
   vi.mocked(doses.listDoses).mockResolvedValue([])
+  vi.mocked(doses.setDoseStatus).mockResolvedValue(row({ status: 'taken' }))
   h.invoke.mockResolvedValue({ data: null, error: new Error('offline') })
 })
 
@@ -279,6 +280,17 @@ describe('notification buttons', () => {
     expect(localStorage.getItem('medtracker-reminder-actions')).toBeNull()
   })
 
+  it('Taken the server did not save (dose changed) is kept and tried again', async () => {
+    vi.mocked(doses.listDoses).mockResolvedValue([row()])
+    vi.mocked(doses.setDoseStatus).mockResolvedValue(null)
+    await tap('taken')
+    expect(JSON.parse(localStorage.getItem('medtracker-reminder-actions')!)).toHaveLength(1)
+    vi.mocked(doses.setDoseStatus).mockResolvedValue(row({ status: 'taken' }))
+    await r.syncReminders()
+    expect(doses.setDoseStatus).toHaveBeenCalledTimes(2)
+    expect(localStorage.getItem('medtracker-reminder-actions')).toBeNull()
+  })
+
   it('Snooze rings again after the profile snooze even when the server is unreachable', async () => {
     vi.mocked(doses.listDoses).mockResolvedValue([row()])
     vi.mocked(doses.snoozeDose).mockRejectedValue(new Error('offline'))
@@ -366,6 +378,27 @@ describe('notification buttons with the app closed (MT-145)', () => {
     await settle()
     expect(doses.setDoseStatus).toHaveBeenCalledWith('d1', 'taken', new Date(Date.parse(DUE) + 60_000).toISOString()) // the tap's time, not the app's start
     expect(h.taps).toEqual([])
+  })
+
+  it('a Taken tapped days before the app opens is still sent, though the dose already reads Missed', async () => {
+    const tappedAt = Date.parse(DUE) + 60_000
+    vi.setSystemTime(tappedAt + 3 * 86_400_000) // the app wasn't opened for 3 days
+    vi.mocked(doses.listDoses).mockResolvedValue([row({ status: 'missed' })])
+    h.taps.push(kept('taken', tappedAt))
+    await r.startReminders()
+    await settle()
+    expect(doses.setDoseStatus).toHaveBeenCalledWith('d1', 'taken', new Date(tappedAt).toISOString())
+    expect(localStorage.getItem('medtracker-reminder-actions')).toBeNull()
+  })
+
+  it('a Taken older than 30 days is dropped unsent', async () => {
+    vi.setSystemTime(Date.parse(DUE) + 31 * 86_400_000)
+    vi.mocked(doses.listDoses).mockResolvedValue([row({ status: 'missed' })])
+    h.taps.push(kept('taken', Date.parse(DUE)))
+    await r.startReminders()
+    await settle()
+    expect(doses.setDoseStatus).not.toHaveBeenCalled()
+    expect(localStorage.getItem('medtracker-reminder-actions')).toBeNull()
   })
 
   it('a Snooze tapped while the app was closed counts from the tap, not from when the app opens', async () => {
