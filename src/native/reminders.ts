@@ -215,11 +215,13 @@ async function findDose(medId: string, scheduledFor: string) {
 }
 
 type SavedAction = { action: 'taken' | 'snooze'; medId: string; scheduledFor: string; minutes: (typeof SNOOZE_MINUTES)[number]; at: number }
-const ACTION_TTL_MS = 2 * 86_400_000
+// Long enough for a phone whose app isn't opened for days: a Taken dropped unsent reads as Missed.
+const ACTION_TTL_MS = 30 * 86_400_000
 
 /**
  * Sends Taken/Snooze taps kept on the phone. One that can't be sent yet (offline, the app just
- * started, no dose row yet) stays for the next sync; a snooze that already ended is dropped.
+ * started, no dose row yet, not saved by the server) stays for the next sync; a snooze that
+ * already ended is dropped.
  */
 async function sendSavedActions(): Promise<void> {
   const now = Date.now()
@@ -229,8 +231,10 @@ async function sendSavedActions(): Promise<void> {
     try {
       const dose = await findDose(a.medId, a.scheduledFor)
       if (!dose) left.push(a)
-      else if (a.action === 'taken') await setDoseStatus(dose.id, 'taken', new Date(a.at).toISOString()) // when tapped, not when sent (MT-159)
-      else if (dose.status === 'pending') await snoozeDose(dose.id, a.minutes)
+      else if (a.action === 'taken') {
+        // When tapped, not when sent (MT-159). Null: not saved (the dose changed), so try again.
+        if (!(await setDoseStatus(dose.id, 'taken', new Date(a.at).toISOString()))) left.push(a)
+      } else if (dose.status === 'pending') await snoozeDose(dose.id, a.minutes)
     } catch (e) {
       console.error('could not send reminder action', e)
       left.push(a)
