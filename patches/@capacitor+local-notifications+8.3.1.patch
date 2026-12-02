@@ -188,7 +188,7 @@ index 0000000..184dbb6
 +        private const val KEY = "taps"
 +
 +        // The app drops older taps unsent too, so a phone whose app never takes them stays small.
-+        private const val KEEP_MS = 2 * 86_400_000L
++        private const val KEEP_MS = 30 * 86_400_000L
 +
 +        @Synchronized
 +        private fun keep(context: Context, action: JSObject) {
