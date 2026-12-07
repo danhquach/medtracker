@@ -12,7 +12,7 @@ Owner/maintainer reference. New here? Start with the [README](../README.md).
 | [Known risks](#known-risks) | Planning or debugging odd delays |
 | [Manual device checklist](#manual-device-checklist) | Testing on real phones |
 
-**Backend at a glance:** Edge Functions `send-reminders`, `dose-action`, `delete-account`, `reminder-check` · migrations `0001`–`0007` in `supabase/migrations` · auth: anonymous sign-ins **ON** (guest mode), email confirmation **ON**.
+**Backend at a glance:** Edge Functions `send-reminders`, `dose-action`, `delete-account`, `reminder-check`, `reminder-act` · migrations `0001`–`0007` in `supabase/migrations` · auth: anonymous sign-ins **ON** (guest mode), email confirmation **ON**.
 
 ---
 
@@ -117,6 +117,7 @@ npx supabase secrets set VAPID_PUBLIC_KEY=... VAPID_PRIVATE_KEY=... VAPID_SUBJEC
 ```sh
 npx supabase functions deploy
 ```
+`reminder-act` (the Android reminder buttons' Taken/Snooze, MT-176) must be live **before** the APK that calls it; it takes no signed-in user (`verify_jwt = false` in `config.toml`, the act token is the credential). An old APK never calls it, and a new APK against an old server falls back to saving the tap when the app opens.
 
 **5 · Create Vault secrets** — SQL editor of the **prod** project only. `<new-random-secret>` must equal the `CRON_SECRET` from step 3. The `send-reminders` cron job is a no-op until both exist.
 ```sql
@@ -216,6 +217,7 @@ The new `generatedAt` date changes each file's `?v=` query, so devices download 
 - [ ] 6. Turn the device toggle off → next dose sends no push to the phone; laptop (if enabled) still gets one
 - [ ] 7. Guest → create profile keeps data; verify the email-confirmation path on prod settings
 - [ ] 8. Enable push once on Safari/iOS (Home Screen install)
+- [ ] 9. Android app (MT-176): swipe the app away, tap **Taken** on a reminder without opening the app → the web view shows taken and stock drops within seconds. Repeat in airplane mode (the dose updates only after the app opens), with **Snooze**, and with Battery Saver on
 
 ---
 
