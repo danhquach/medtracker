@@ -92,10 +92,10 @@ index 779b7b8..e3f6078 100644
          }
 diff --git a/node_modules/@capacitor/local-notifications/android/src/main/kotlin/com/capacitorjs/plugins/localnotifications/NotificationActionReceiver.kt b/node_modules/@capacitor/local-notifications/android/src/main/kotlin/com/capacitorjs/plugins/localnotifications/NotificationActionReceiver.kt
 new file mode 100644
-index 0000000..184dbb6
+index 0000000..6b1adef
 --- /dev/null
 +++ b/node_modules/@capacitor/local-notifications/android/src/main/kotlin/com/capacitorjs/plugins/localnotifications/NotificationActionReceiver.kt
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,213 @@
 +package com.capacitorjs.plugins.localnotifications
 +
 +import android.content.BroadcastReceiver
@@ -106,17 +106,24 @@ index 0000000..184dbb6
 +import com.getcapacitor.JSArray
 +import com.getcapacitor.JSObject
 +import com.getcapacitor.Logger
++import java.net.HttpURLConnection
++import java.net.URL
 +import java.text.SimpleDateFormat
 +import java.util.TimeZone
++import java.util.concurrent.Executors
++import java.util.concurrent.TimeUnit
++import java.util.concurrent.atomic.AtomicReference
 +import org.json.JSONArray
 +import org.json.JSONException
++import org.json.JSONObject
 +
 +/**
 + * MedTracker (MT-145): a notification button (Taken, Snooze) runs here instead of opening the app.
 + * The phone acts on the tap at once, in case the app isn't running: the dose's reminder and its
 + * repeats go, and a snooze rings again after the snooze length (`extra.snoozeMinutes`) with its
 + * repeats after it. The tap is kept until the app has saved it ([kept], [forget]) to tell the server
-+ * and re-plan.
++ * and re-plan. MT-176: a reminder carrying `extra.act` also sends the tap to the server itself, within a
++ * few seconds, and marks the kept tap `sent` once the server confirms; any failure leaves it for the app.
 + */
 +class NotificationActionReceiver : BroadcastReceiver() {
 +
@@ -158,8 +165,63 @@ index 0000000..184dbb6
 +                Logger.error(Logger.tags("LN"), "Could not snooze from the notification", e)
 +            }
 +        }
++        val extra = tapped.optJSONObject("extra")
++        val act = extra?.optJSONObject("act")
++        if (extra != null && act != null && extra.optString("medId").isNotEmpty() && extra.optString("scheduledFor").isNotEmpty()) {
++            val pending = goAsync()
++            Thread {
++                try {
++                    if (send(act, extra, actionId, now)) markSent(context, now, actionId, extra.getString("medId"))
++                } catch (e: Exception) {
++                    Logger.debug(Logger.tags("LN"), "tap not sent from the notification: $e")
++                } finally {
++                    pending.finish()
++                }
++            }.start()
++        }
 +        // Last, so a running app re-plans after the phone's changes, not before them.
 +        LocalNotificationsPlugin.fireReminderActionsWaiting()
++    }
++
++    // MedTracker (MT-176): true when the server has the tap (saved, or a snooze it says is no longer
++    // pending, which is final). One deadline covers it all, well inside the 10 s a receiver may run,
++    // so a stalled network (or Battery Saver) only means the app sends the tap later, as before.
++    private fun send(act: JSONObject, extra: JSONObject, actionId: String, actedAt: Long): Boolean {
++        val conn = AtomicReference<HttpURLConnection?>()
++        val ask = Executors.newSingleThreadExecutor()
++        val answer = ask.submit<Boolean> {
++            val c = URL(act.getString("url")).openConnection() as HttpURLConnection
++            conn.set(c)
++            c.connectTimeout = SEND_DEADLINE_MS
++            c.readTimeout = SEND_DEADLINE_MS
++            c.requestMethod = "POST"
++            c.doOutput = true
++            c.setRequestProperty("content-type", "application/json")
++            c.setRequestProperty("apikey", act.getString("apikey"))
++            val body = JSONObject()
++                .put("token", act.getString("token"))
++                .put("medId", extra.getString("medId"))
++                .put("scheduledFor", extra.getString("scheduledFor"))
++                .put("action", actionId)
++                .put("actedAt", actedAt)
++                .put("snoozeMinutes", extra.optInt("snoozeMinutes", 10))
++            c.outputStream.use { it.write(body.toString().toByteArray()) }
++            when (c.responseCode) {
++                200 -> JSONObject(c.inputStream.bufferedReader().use { it.readText() }).optString("status") == actionId
++                409 -> actionId == "snooze"
++                else -> false
++            }
++        }
++        return try {
++            answer.get(SEND_DEADLINE_MS.toLong(), TimeUnit.MILLISECONDS)
++        } catch (e: Exception) {
++            Logger.debug(Logger.tags("LN"), "tap not confirmed by the server: $e")
++            false
++        } finally {
++            answer.cancel(true)
++            conn.get()?.disconnect() // also ends a request still waiting on the network
++            ask.shutdownNow()
++        }
 +    }
 +
 +    private fun snooze(
@@ -190,6 +252,8 @@ index 0000000..184dbb6
 +        // The app drops older taps unsent too, so a phone whose app never takes them stays small.
 +        private const val KEEP_MS = 30 * 86_400_000L
 +
++        private const val SEND_DEADLINE_MS = 4000
++
 +        @Synchronized
 +        private fun keep(context: Context, action: JSObject) {
 +            save(context, read(context, action.getLong("actedAt") - KEEP_MS).put(action))
@@ -198,6 +262,26 @@ index 0000000..184dbb6
 +        /** The taps the app hasn't saved yet, oldest first. */
 +        @Synchronized
 +        fun kept(context: Context): JSArray = read(context, System.currentTimeMillis() - KEEP_MS)
++
++        /**
++         * The server confirmed this tap: mark it `sent`, so the app doesn't send it again. Under the same
++         * lock as the rest, so the app taking or forgetting taps meanwhile can't lose it; a tap already
++         * gone (the app saved it first) is fine.
++         */
++        @Synchronized
++        fun markSent(context: Context, actedAt: Long, actionId: String, medId: String) {
++            val all = read(context, 0)
++            var changed = false
++            for (i in 0 until all.length()) {
++                val tap = all.optJSONObject(i) ?: continue
++                val tappedMed = tap.optJSONObject("notification")?.optJSONObject("extra")?.optString("medId")
++                if (tap.optLong("actedAt") == actedAt && tap.optString("actionId") == actionId && tappedMed == medId) {
++                    tap.put("sent", true)
++                    changed = true
++                }
++            }
++            if (changed) save(context, all)
++        }
 +
 +        /** Forgets the taps the app has saved: those up to [upTo] (`actedAt`). */
 +        @Synchronized
