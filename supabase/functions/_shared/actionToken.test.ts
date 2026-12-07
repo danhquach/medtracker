@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { signActionToken, signCheckToken, verifyActionToken, verifyCheckToken } from './actionToken'
+import { signActionToken, signActToken, signCheckToken, verifyActionToken, verifyActToken, verifyCheckToken } from './actionToken'
 
 const key = 'k'.repeat(32)
 const claims = { doseId: 'd-1', userId: 'u-1', exp: Date.now() + 60_000 }
@@ -47,5 +47,23 @@ describe('check token', () => {
   it('is never accepted as an action token, nor an action token as a check token', async () => {
     expect(await verifyActionToken(await signCheckToken(check, key), key)).toBeNull()
     expect(await verifyCheckToken(await signActionToken(claims, key), key)).toBeNull()
+  })
+})
+
+describe('act token (MT-176)', () => {
+  const act = { kind: 'act' as const, userId: 'u-1', exp: Date.now() + 60_000 }
+
+  it('round-trips claims, and rejects wrong key and expired', async () => {
+    const t = await signActToken(act, key)
+    expect(await verifyActToken(t, key)).toEqual(act)
+    expect(await verifyActToken(t, 'z'.repeat(32))).toBeNull()
+    expect(await verifyActToken(t, key, act.exp + 1)).toBeNull()
+  })
+  it('each kind is rejected by the other kinds\' checks', async () => {
+    const [a, c, d] = [await signActToken(act, key), await signCheckToken({ ...act, kind: 'check' }, key), await signActionToken(claims, key)]
+    expect(await verifyActToken(c, key)).toBeNull()
+    expect(await verifyActToken(d, key)).toBeNull()
+    expect(await verifyCheckToken(a, key)).toBeNull()
+    expect(await verifyActionToken(a, key)).toBeNull()
   })
 })

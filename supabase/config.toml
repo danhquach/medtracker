@@ -425,3 +425,6 @@ verify_jwt = true
 
 [functions.reminder-check]
 verify_jwt = false
+
+[functions.reminder-act]
+verify_jwt = false

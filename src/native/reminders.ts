@@ -6,7 +6,7 @@ import type { DoseEvent } from '../lib/types'
 import { listDoses, setDoseStatus, snoozeDose, SNOOZE_MINUTES } from '../data/doses'
 import { listMeds, listSchedules } from '../data/meds'
 import { sameTime } from '../data/offline/ops'
-import { subscribe } from '../data/offline/sync'
+import { fromServer, subscribe } from '../data/offline/sync'
 import { getProfile } from '../data/profile'
 import { addDays, localDayRange, todayIn } from '../features/today/dayRange'
 import { supabase } from '../lib/supabase'
@@ -118,27 +118,33 @@ function enqueue(task: () => Promise<void>): Promise<void> {
   return queue
 }
 
-type CheckToken = { token: string; exp: number }
+// actToken (MT-176): same life as the check token. Undefined: kept before it existed; null: the server answered without one.
+type CheckToken = { token: string; exp: number; actToken?: string | null }
 type RingCheck = { url: string; apikey: string; token: string }
 
 /**
  * What a reminder sends as it rings to ask whether its dose still needs it, as it may have been
  * marked on another device since (MT-152). Null (signed out, offline with none kept, the mock
- * backend) sets reminders that ring without asking.
+ * backend) sets reminders that ring without asking. `act`: what the buttons need to send a tap
+ * themselves (MT-176); null without an act token, so the tap waits for the app as before.
  */
-async function ringCheck(now: number): Promise<RingCheck | null> {
+async function ringCheck(now: number): Promise<{ check: RingCheck; act: RingCheck | null } | null> {
   let kept = read<CheckToken | null>(CHECK_KEY, null)
-  if (!kept || kept.exp - now < CHECK_RENEW_MS) {
+  if (!kept || kept.exp - now < CHECK_RENEW_MS || kept.actToken === undefined) {
     try {
       const { data, error } = await supabase.functions.invoke<CheckToken>('reminder-check', { body: {} })
-      if (!error && data?.token) write(CHECK_KEY, (kept = data))
+      if (!error && data?.token) write(CHECK_KEY, (kept = { ...data, actToken: data.actToken ?? null }))
     } catch {
       // offline: the kept one, if any, still works until it runs out
     }
   }
   if (!kept || kept.exp <= now) return null
-  const url = `${import.meta.env.VITE_SUPABASE_URL as string}/functions/v1/reminder-check`
-  return { url, apikey: import.meta.env.VITE_SUPABASE_ANON_KEY as string, token: kept.token }
+  const fn = (name: string, token: string): RingCheck => ({
+    url: `${import.meta.env.VITE_SUPABASE_URL as string}/functions/v1/${name}`,
+    apikey: import.meta.env.VITE_SUPABASE_ANON_KEY as string,
+    token,
+  })
+  return { check: fn('reminder-check', kept.token), act: kept.actToken ? fn('reminder-act', kept.actToken) : null }
 }
 
 /** Replace the phone's scheduled reminders with the plan from current data. */
@@ -158,6 +164,8 @@ async function runSync(): Promise<void> {
     const tz = profile.time_zone
     const today = todayIn(tz, now)
     const doses = await listDoses(localDayRange(addDays(today, -1), tz).from, localDayRange(addDays(today, DAYS), tz).to)
+    // A sent tap is dropped only once the server itself answered after it (not the cache): the server's state counts, even an undo made on another device.
+    if (fromServer(doses)) dropSentActions()
     input = { meds, schedules, doses, timeZone: tz, repeatMinutes: profile.snooze_minutes }
   } catch (e) {
     // Signed out, or no data yet: keep what is scheduled rather than wiping it.
@@ -181,7 +189,7 @@ async function runSync(): Promise<void> {
     return (row && row.status !== 'pending') || plan.some((r) => r.id === n.id)
   })
   if (done.length) await ln.removeDeliveredNotifications({ notifications: done })
-  const check = await ringCheck(now)
+  const ring = await ringCheck(now)
   if (!remindersEnabled()) return // turned off or signed out while the data loaded
   // Schedule first (same id replaces), then cancel the rest: a failed schedule keeps the old plan.
   const { notifications: before } = await ln.getPending()
@@ -196,7 +204,7 @@ async function runSync(): Promise<void> {
         autoCancel: true,
         // One per dose: when a repeat fires, the patched plugin clears the shown one in its group.
         group: `dose-${reminderId(r.medId, r.scheduledFor)}`,
-        extra: { medId: r.medId, scheduledFor: r.scheduledFor, snoozeMinutes: input.repeatMinutes, ...(check && { check }) },
+        extra: { medId: r.medId, scheduledFor: r.scheduledFor, snoozeMinutes: input.repeatMinutes, ...(ring && { check: ring.check, ...(ring.act && { act: ring.act }) }) },
         schedule: { at: new Date(r.at), allowWhileIdle: true },
       })),
     })
@@ -214,7 +222,8 @@ async function findDose(medId: string, scheduledFor: string) {
   return rows.find((d) => d.medication_id === medId && sameTime(d.scheduled_for, scheduledFor)) ?? null
 }
 
-type SavedAction = { action: 'taken' | 'snooze'; medId: string; scheduledFor: string; minutes: (typeof SNOOZE_MINUTES)[number]; at: number }
+// sent (MT-176): the phone already told the server, which confirmed; kept only until fresh data shows it.
+type SavedAction = { action: 'taken' | 'snooze'; medId: string; scheduledFor: string; minutes: (typeof SNOOZE_MINUTES)[number]; at: number; sent?: true }
 // Long enough for a phone whose app isn't opened for days: a Taken dropped unsent reads as Missed.
 const ACTION_TTL_MS = 30 * 86_400_000
 
@@ -228,6 +237,11 @@ async function sendSavedActions(): Promise<void> {
   const left: SavedAction[] = []
   for (const a of read<SavedAction[]>(ACTIONS_KEY, [])) {
     if (now - a.at > ACTION_TTL_MS || (a.action === 'snooze' && now > a.at + a.minutes * 60_000)) continue
+    // Sent by the phone (MT-176): nothing to send, kept until fresh server data is in (dropSentActions).
+    if (a.sent) {
+      left.push(a)
+      continue
+    }
     try {
       const dose = await findDose(a.medId, a.scheduledFor)
       if (!dose) left.push(a)
@@ -240,6 +254,12 @@ async function sendSavedActions(): Promise<void> {
       left.push(a)
     }
   }
+  write(ACTIONS_KEY, left.length ? left : null)
+}
+
+/** Fresh server data is in: the taps the phone already sent show there now, so they are no longer kept. */
+function dropSentActions(): void {
+  const left = read<SavedAction[]>(ACTIONS_KEY, []).filter((a) => !a.sent)
   write(ACTIONS_KEY, left.length ? left : null)
 }
 
@@ -256,7 +276,8 @@ export function withKeptTaps(doses: DoseEvent[]): DoseEvent[] {
   })
 }
 
-type Tap = ActionPerformed & { actedAt?: number }
+// sent: the phone's own call to the server was confirmed (MT-176).
+type Tap = ActionPerformed & { actedAt?: number; sent?: boolean }
 
 /** A tap is kept on the phone first (in the queue, so no sync overwrites it), then sent by the sync. */
 function onAction(a: Tap): Promise<void> {
@@ -271,7 +292,7 @@ const afterKept = (kept: Promise<void>): Promise<void> =>
     .finally(() => window.dispatchEvent(new Event(REMINDER_ACTED)))
 
 /** Saves a tap for the sync. `actedAt` is when the phone took a tap the app wasn't running for (MT-145). */
-function keepAction({ actionId, notification, actedAt }: Tap): Promise<void> {
+function keepAction({ actionId, notification, actedAt, sent }: Tap): Promise<void> {
   const { medId, scheduledFor } = (notification.extra ?? {}) as { medId?: string; scheduledFor?: string }
   if (!medId || !scheduledFor || (actionId !== 'taken' && actionId !== 'snooze')) return Promise.resolve()
   return enqueue(async () => {
@@ -287,7 +308,7 @@ function keepAction({ actionId, notification, actedAt }: Tap): Promise<void> {
     const saved = read<SavedAction[]>(ACTIONS_KEY, [])
     // Already saved: the phone gave it again because forgetting it failed.
     if (actedAt !== undefined && saved.some((s) => s.at === actedAt && s.medId === medId && s.action === actionId)) return
-    write(ACTIONS_KEY, [...saved, { action: actionId, medId, scheduledFor, minutes, at: now }])
+    write(ACTIONS_KEY, [...saved, { action: actionId, medId, scheduledFor, minutes, at: now, ...(sent && { sent: true as const }) }])
   })
 }
 
