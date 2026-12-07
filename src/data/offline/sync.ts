@@ -218,6 +218,11 @@ export async function submit<T>(op: Op, localResult: (c: Cache) => T, waitMs = 3
   return localResult(await store.readCache())
 }
 
+// What the server itself answered (not the cache), so a caller can tell fresh data from a fallback.
+const served = new WeakSet<object>()
+/** True when `v`, as returned by readThrough, came from the server just now rather than the cache. */
+export const fromServer = (v: object): boolean => served.has(v)
+
 /** Network-first read; the cache answers while changes are queued or the network is down. */
 export async function readThrough<T>(
   fetch: () => Promise<T>,
@@ -246,6 +251,7 @@ export async function readThrough<T>(
     const v = await fetch()
     if (!(await stillSignedIn(userId))) return v // never cache one user's rows under another
     await store.writeCache(intoCache(await store.readCache(), v))
+    if (typeof v === 'object' && v !== null) served.add(v)
     if (!status.online) await emit({ online: true })
     return v
   } catch (e) {
