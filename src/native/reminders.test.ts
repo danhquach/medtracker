@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DoseEvent, Medication, Profile, Schedule } from '../lib/types'
 
 const h = vi.hoisted(() => {
@@ -38,7 +38,8 @@ vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => true, i
 vi.mock('@capacitor/local-notifications', () => ({ LocalNotifications: h.ln }))
 vi.mock('../data/meds', () => ({ listMeds: vi.fn(), listSchedules: vi.fn() }))
 vi.mock('../data/profile', () => ({ getProfile: vi.fn() }))
-vi.mock('../data/offline/sync', () => ({ subscribe: vi.fn() }))
+const net = vi.hoisted(() => ({ online: true }))
+vi.mock('../data/offline/sync', () => ({ subscribe: vi.fn(), getStatus: () => ({ online: net.online }) }))
 vi.mock('../data/doses', () => ({ listDoses: vi.fn(), setDoseStatus: vi.fn(), snoozeDose: vi.fn(), SNOOZE_MINUTES: [5, 10, 15, 30, 60] }))
 vi.mock('../lib/supabase', () => ({ supabase: { functions: { invoke: h.invoke } } }))
 
@@ -480,8 +481,13 @@ describe('a tap the phone already sent to the server (MT-176)', () => {
     await settle()
   }
 
-  it('a sent Taken is not sent again, and shows as taken until fresh data has it', async () => {
-    vi.mocked(doses.listDoses).mockResolvedValue([row()]) // the server's answer is not in the list yet
+  afterEach(() => {
+    net.online = true
+  })
+
+  it('offline, a sent Taken is not sent again and shows as taken over the cached list', async () => {
+    net.online = false
+    vi.mocked(doses.listDoses).mockResolvedValue([row()]) // cached before the tap
     await open([sentTap('taken', tappedAt)])
     expect(doses.setDoseStatus).not.toHaveBeenCalled()
     expect(JSON.parse(localStorage.getItem(ACTIONS)!)).toEqual([expect.objectContaining({ action: 'taken', sent: true, at: tappedAt })])
@@ -489,20 +495,29 @@ describe('a tap the phone already sent to the server (MT-176)', () => {
     expect(h.taps).toEqual([]) // the phone may forget it: the app holds it now
   })
 
-  it('a sent Taken is dropped once a fresh list shows the dose taken', async () => {
+  it('online, a sent Taken is dropped: the server has it', async () => {
     vi.mocked(doses.listDoses).mockResolvedValue([row({ status: 'taken', acted_at: new Date(tappedAt).toISOString() })])
     await open([sentTap('taken', tappedAt)])
     expect(doses.setDoseStatus).not.toHaveBeenCalled()
     expect(localStorage.getItem(ACTIONS)).toBeNull()
   })
 
-  it('a sent Snooze is not sent again; it is dropped once the dose shows the snooze', async () => {
+  it('online, a sent Taken undone on another device since reads pending again', async () => {
+    vi.mocked(doses.listDoses).mockResolvedValue([row()])
+    await open([sentTap('taken', tappedAt)])
+    expect(doses.setDoseStatus).not.toHaveBeenCalled()
+    expect(localStorage.getItem(ACTIONS)).toBeNull()
+    expect(r.withKeptTaps([row()])).toEqual([row()])
+  })
+
+  it('a sent Snooze is not sent again; kept offline, dropped once online', async () => {
+    net.online = false
     vi.mocked(doses.listDoses).mockResolvedValue([row()])
     vi.setSystemTime(tappedAt + 1000)
     await open([sentTap('snooze', tappedAt)])
     expect(doses.snoozeDose).not.toHaveBeenCalled()
     expect(JSON.parse(localStorage.getItem(ACTIONS)!)).toHaveLength(1)
-    vi.mocked(doses.listDoses).mockResolvedValue([row({ snoozed_until: new Date(tappedAt + 5 * 60_000).toISOString() })])
+    net.online = true
     await r.syncReminders()
     expect(doses.snoozeDose).not.toHaveBeenCalled()
     expect(localStorage.getItem(ACTIONS)).toBeNull()

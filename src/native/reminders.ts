@@ -6,7 +6,7 @@ import type { DoseEvent } from '../lib/types'
 import { listDoses, setDoseStatus, snoozeDose, SNOOZE_MINUTES } from '../data/doses'
 import { listMeds, listSchedules } from '../data/meds'
 import { sameTime } from '../data/offline/ops'
-import { subscribe } from '../data/offline/sync'
+import { getStatus, subscribe } from '../data/offline/sync'
 import { getProfile } from '../data/profile'
 import { addDays, localDayRange, todayIn } from '../features/today/dayRange'
 import { supabase } from '../lib/supabase'
@@ -235,13 +235,16 @@ async function sendSavedActions(): Promise<void> {
   const left: SavedAction[] = []
   for (const a of read<SavedAction[]>(ACTIONS_KEY, [])) {
     if (now - a.at > ACTION_TTL_MS || (a.action === 'snooze' && now > a.at + a.minutes * 60_000)) continue
+    // Sent by the phone (MT-176): nothing to send. Kept while offline, where cached data may predate
+    // it; online, the server's state counts, even an undo made on another device since.
+    if (a.sent) {
+      if (!getStatus().online) left.push(a)
+      continue
+    }
     try {
       const dose = await findDose(a.medId, a.scheduledFor)
       if (!dose) left.push(a)
-      else if (a.sent) {
-        // Nothing to send: dropped once fresh data shows it, so screens don't flicker back to pending.
-        if (dose.status === 'pending' && (a.action === 'taken' || !dose.snoozed_until)) left.push(a)
-      } else if (a.action === 'taken') {
+      else if (a.action === 'taken') {
         // When tapped, not when sent (MT-159). Null: not saved (the dose changed), so try again.
         if (!(await setDoseStatus(dose.id, 'taken', new Date(a.at).toISOString()))) left.push(a)
       } else if (dose.status === 'pending') await snoozeDose(dose.id, a.minutes)
