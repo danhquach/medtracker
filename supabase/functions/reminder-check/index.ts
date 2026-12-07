@@ -1,9 +1,9 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.118.0'
-import { signCheckToken, verifyCheckToken } from '../_shared/actionToken.ts'
+import { signActToken, signCheckToken, verifyCheckToken } from '../_shared/actionToken.ts'
 import { shouldRing } from '../_shared/reminderCheck.ts'
 
 // Two calls (MT-152):
-// - from the app with the user's JWT and no body token: returns a check token for this user;
+// - from the app with the user's JWT and no body token: returns a check token (and an act token for reminder-act) for this user;
 // - from the phone as a reminder rings, with { token, medId, scheduledFor }: returns { ring }.
 const cors = {
   'access-control-allow-origin': '*',
@@ -46,7 +46,9 @@ Deno.serve(async (req) => {
     const { data, error } = await caller.auth.getUser()
     if (error || !data.user) return reply(401, { error: 'unauthorized' })
     const exp = Date.now() + TOKEN_DAYS * 86_400_000
-    return reply(200, { token: await signCheckToken({ kind: 'check', userId: data.user.id, exp }, tokenKey), exp })
+    // The act token (MT-176) rides along: same life, one round trip.
+    const token = await signCheckToken({ kind: 'check', userId: data.user.id, exp }, tokenKey)
+    return reply(200, { token, exp, actToken: await signActToken({ kind: 'act', userId: data.user.id, exp }, tokenKey) })
   }
 
   if (typeof token !== 'string' || typeof medId !== 'string' || !UUID.test(medId)) return reply(400, { error: 'bad request' })

@@ -67,6 +67,19 @@ export type CheckClaims = { kind: 'check'; userId: string; exp: number }
 
 export const signCheckToken = (claims: CheckClaims, key: string): Promise<string> => sign(claims, key)
 
+// Lets the Android app send a Taken/Snooze tap from a reminder without opening the app (MT-176).
+// Like the check token it has a kind and no doseId, so neither dose-action nor reminder-check accepts it.
+export type ActClaims = { kind: 'act'; userId: string; exp: number }
+
+export const signActToken = (claims: ActClaims, key: string): Promise<string> => sign(claims, key)
+
+export async function verifyActToken(token: string, key: string, now = Date.now()): Promise<ActClaims | null> {
+  const c = await verify(token, key)
+  if (!c || c.kind !== 'act' || typeof c.userId !== 'string' || typeof c.exp !== 'number') return null
+  if (now > c.exp) return null
+  return { kind: 'act', userId: c.userId, exp: c.exp }
+}
+
 export async function verifyCheckToken(token: string, key: string, now = Date.now()): Promise<CheckClaims | null> {
   const c = await verify(token, key)
   if (!c || c.kind !== 'check' || typeof c.userId !== 'string' || typeof c.exp !== 'number') return null

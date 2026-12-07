@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { loadEnv } from 'vite'
-import { signActionToken } from '../../supabase/functions/_shared/actionToken'
+import { signActionToken, signActToken, signCheckToken } from '../../supabase/functions/_shared/actionToken'
 import { admin, newUser } from './helpers'
 
 const env = loadEnv('test', process.cwd(), '')
@@ -124,6 +124,49 @@ describe('dose-action', () => {
     expect(pre.headers.get('access-control-allow-credentials')).toBeNull()
     const r = await post({ token: 'garbage', action: 'taken' })
     expect(r.headers.get('access-control-allow-origin')).toBe('*')
+  })
+})
+
+describe('reminder-act (MT-176)', () => {
+  const actTok = (userId: string) => signActToken({ kind: 'act', userId, exp: Date.now() + 3600_000 }, tokenKey)
+  const act = async (u: U, medId: string, doseId: string, over: Record<string, unknown> = {}) => {
+    const { scheduled_for } = (await admin().from('dose_events').select('scheduled_for').eq('id', doseId).single()).data!
+    return post({ token: await actTok(u.id), medId, scheduledFor: scheduled_for, action: 'taken', actedAt: Date.now() - 60_000, snoozeMinutes: 10, ...over }, 'reminder-act')
+  }
+
+  it('taken saves the dose with the time of the tap, and twice leaves stock as it is', async () => {
+    const { medId, doseId } = await mkDose(a)
+    const tapped = Date.now() - 60_000
+    for (let i = 0; i < 2; i++) {
+      const r = await act(a, medId, doseId, { actedAt: tapped })
+      expect(r.status).toBe(200)
+      expect(await r.json()).toEqual({ status: 'taken' })
+    }
+    const d = (await admin().from('dose_events').select('status, acted_at').eq('id', doseId).single()).data!
+    expect(d.status).toBe('taken')
+    expect(Date.parse(d.acted_at)).toBe(tapped)
+    expect(Number((await admin().from('medications').select('stock').eq('id', medId).single()).data!.stock)).toBe(9)
+  })
+
+  it('snooze ends at the tap plus the snooze length; a dose no longer pending is a final 409', async () => {
+    const { medId, doseId } = await mkDose(a)
+    const tapped = Date.now() - 60_000
+    expect((await act(a, medId, doseId, { action: 'snooze', actedAt: tapped, snoozeMinutes: 15 })).status).toBe(200)
+    expect(Date.parse((await row(doseId)).snoozed_until)).toBe(tapped + 15 * 60_000)
+    expect((await act(a, medId, doseId)).status).toBe(200)
+    const r = await act(a, medId, doseId, { action: 'snooze' })
+    expect(r.status).toBe(409)
+  })
+
+  it("another user's dose -> 404 and unchanged; the check and per-dose tokens are not accepted", async () => {
+    const { medId, doseId } = await mkDose(b)
+    expect((await act(a, medId, doseId)).status).toBe(404)
+    const { scheduled_for } = (await admin().from('dose_events').select('scheduled_for').eq('id', doseId).single()).data!
+    for (const token of [await tok(doseId, b.id), await signCheckToken({ kind: 'check', userId: b.id, exp: Date.now() + 3600_000 }, tokenKey)]) {
+      const r = await post({ token, medId, scheduledFor: scheduled_for, action: 'taken', actedAt: Date.now() }, 'reminder-act')
+      expect(r.status).toBe(401)
+    }
+    expect((await row(doseId)).status).toBe('pending')
   })
 })
 
