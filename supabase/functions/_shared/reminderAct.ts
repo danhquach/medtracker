@@ -2,6 +2,7 @@
 // injected (dependency-free, unit-tested). Never creates a dose row: no row means the app saves it later.
 import { verifyActToken } from './actionToken.ts'
 
+// Same list as SNOOZE_MINUTES in src/data/doses.ts and the snooze_dose function: keep them in step.
 export const SNOOZE_MINUTES = [5, 10, 15, 30, 60]
 // Same bounds as the phone's reminders: recent past, and not further ahead than a reminder can ring.
 const PAST_MS = 48 * 3_600_000

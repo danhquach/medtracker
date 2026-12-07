@@ -6,7 +6,7 @@ import type { DoseEvent } from '../lib/types'
 import { listDoses, setDoseStatus, snoozeDose, SNOOZE_MINUTES } from '../data/doses'
 import { listMeds, listSchedules } from '../data/meds'
 import { sameTime } from '../data/offline/ops'
-import { getStatus, subscribe } from '../data/offline/sync'
+import { fromServer, subscribe } from '../data/offline/sync'
 import { getProfile } from '../data/profile'
 import { addDays, localDayRange, todayIn } from '../features/today/dayRange'
 import { supabase } from '../lib/supabase'
@@ -118,8 +118,8 @@ function enqueue(task: () => Promise<void>): Promise<void> {
   return queue
 }
 
-// actToken (MT-176): same life as the check token; absent from one kept before, or from an older server.
-type CheckToken = { token: string; exp: number; actToken?: string }
+// actToken (MT-176): same life as the check token. Undefined: kept before it existed; null: the server answered without one.
+type CheckToken = { token: string; exp: number; actToken?: string | null }
 type RingCheck = { url: string; apikey: string; token: string }
 
 /**
@@ -130,10 +130,10 @@ type RingCheck = { url: string; apikey: string; token: string }
  */
 async function ringCheck(now: number): Promise<{ check: RingCheck; act: RingCheck | null } | null> {
   let kept = read<CheckToken | null>(CHECK_KEY, null)
-  if (!kept || kept.exp - now < CHECK_RENEW_MS || !kept.actToken) {
+  if (!kept || kept.exp - now < CHECK_RENEW_MS || kept.actToken === undefined) {
     try {
       const { data, error } = await supabase.functions.invoke<CheckToken>('reminder-check', { body: {} })
-      if (!error && data?.token) write(CHECK_KEY, (kept = data))
+      if (!error && data?.token) write(CHECK_KEY, (kept = { ...data, actToken: data.actToken ?? null }))
     } catch {
       // offline: the kept one, if any, still works until it runs out
     }
@@ -164,6 +164,8 @@ async function runSync(): Promise<void> {
     const tz = profile.time_zone
     const today = todayIn(tz, now)
     const doses = await listDoses(localDayRange(addDays(today, -1), tz).from, localDayRange(addDays(today, DAYS), tz).to)
+    // A sent tap is dropped only once the server itself answered after it (not the cache): the server's state counts, even an undo made on another device.
+    if (fromServer(doses)) dropSentActions()
     input = { meds, schedules, doses, timeZone: tz, repeatMinutes: profile.snooze_minutes }
   } catch (e) {
     // Signed out, or no data yet: keep what is scheduled rather than wiping it.
@@ -235,10 +237,9 @@ async function sendSavedActions(): Promise<void> {
   const left: SavedAction[] = []
   for (const a of read<SavedAction[]>(ACTIONS_KEY, [])) {
     if (now - a.at > ACTION_TTL_MS || (a.action === 'snooze' && now > a.at + a.minutes * 60_000)) continue
-    // Sent by the phone (MT-176): nothing to send. Kept while offline, where cached data may predate
-    // it; online, the server's state counts, even an undo made on another device since.
+    // Sent by the phone (MT-176): nothing to send, kept until fresh server data is in (dropSentActions).
     if (a.sent) {
-      if (!getStatus().online) left.push(a)
+      left.push(a)
       continue
     }
     try {
@@ -253,6 +254,12 @@ async function sendSavedActions(): Promise<void> {
       left.push(a)
     }
   }
+  write(ACTIONS_KEY, left.length ? left : null)
+}
+
+/** Fresh server data is in: the taps the phone already sent show there now, so they are no longer kept. */
+function dropSentActions(): void {
+  const left = read<SavedAction[]>(ACTIONS_KEY, []).filter((a) => !a.sent)
   write(ACTIONS_KEY, left.length ? left : null)
 }
 

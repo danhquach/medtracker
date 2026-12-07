@@ -95,7 +95,7 @@ new file mode 100644
 index 0000000..6b1adef
 --- /dev/null
 +++ b/node_modules/@capacitor/local-notifications/android/src/main/kotlin/com/capacitorjs/plugins/localnotifications/NotificationActionReceiver.kt
-@@ -0,0 +1,213 @@
+@@ -0,0 +1,219 @@
 +package com.capacitorjs.plugins.localnotifications
 +
 +import android.content.BroadcastReceiver
@@ -175,12 +175,18 @@ index 0000000..6b1adef
 +                } catch (e: Exception) {
 +                    Logger.debug(Logger.tags("LN"), "tap not sent from the notification: $e")
 +                } finally {
-+                    pending.finish()
++                    try {
++                        // After the send and markSent: a running app then takes the tap already marked sent.
++                        LocalNotificationsPlugin.fireReminderActionsWaiting()
++                    } finally {
++                        pending.finish()
++                    }
 +                }
 +            }.start()
++        } else {
++            // Last, so a running app re-plans after the phone's changes, not before them.
++            LocalNotificationsPlugin.fireReminderActionsWaiting()
 +        }
-+        // Last, so a running app re-plans after the phone's changes, not before them.
-+        LocalNotificationsPlugin.fireReminderActionsWaiting()
 +    }
 +
 +    // MedTracker (MT-176): true when the server has the tap (saved, or a snooze it says is no longer

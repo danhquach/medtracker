@@ -38,8 +38,9 @@ vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => true, i
 vi.mock('@capacitor/local-notifications', () => ({ LocalNotifications: h.ln }))
 vi.mock('../data/meds', () => ({ listMeds: vi.fn(), listSchedules: vi.fn() }))
 vi.mock('../data/profile', () => ({ getProfile: vi.fn() }))
-const net = vi.hoisted(() => ({ online: true }))
-vi.mock('../data/offline/sync', () => ({ subscribe: vi.fn(), getStatus: () => ({ online: net.online }) }))
+// fresh: the doses read came from the server; false: the cache answered (offline, or a flush pending).
+const net = vi.hoisted(() => ({ fresh: true }))
+vi.mock('../data/offline/sync', () => ({ subscribe: vi.fn(), fromServer: () => net.fresh }))
 vi.mock('../data/doses', () => ({ listDoses: vi.fn(), setDoseStatus: vi.fn(), snoozeDose: vi.fn(), SNOOZE_MINUTES: [5, 10, 15, 30, 60] }))
 vi.mock('../lib/supabase', () => ({ supabase: { functions: { invoke: h.invoke } } }))
 
@@ -122,6 +123,9 @@ describe('checking a reminder as it rings (MT-152)', () => {
     await r.syncReminders()
     expect(h.invoke).toHaveBeenCalledTimes(1)
     expect(extras()[0].check).toMatchObject({ token: 'new' })
+    expect(extras()[0]).not.toHaveProperty('act')
+    await r.syncReminders()
+    expect(h.invoke).toHaveBeenCalledTimes(1) // not asked again on every sync
     expect(extras()[0]).not.toHaveProperty('act')
   })
 
@@ -482,11 +486,11 @@ describe('a tap the phone already sent to the server (MT-176)', () => {
   }
 
   afterEach(() => {
-    net.online = true
+    net.fresh = true
   })
 
-  it('offline, a sent Taken is not sent again and shows as taken over the cached list', async () => {
-    net.online = false
+  it('on cached data, a sent Taken is not sent again and shows as taken over the cached list', async () => {
+    net.fresh = false
     vi.mocked(doses.listDoses).mockResolvedValue([row()]) // cached before the tap
     await open([sentTap('taken', tappedAt)])
     expect(doses.setDoseStatus).not.toHaveBeenCalled()
@@ -495,29 +499,38 @@ describe('a tap the phone already sent to the server (MT-176)', () => {
     expect(h.taps).toEqual([]) // the phone may forget it: the app holds it now
   })
 
-  it('online, a sent Taken is dropped: the server has it', async () => {
+  it('on cached data, even online, a sent Taken stays until the server itself has answered', async () => {
+    net.fresh = false // listDoses fell back to a cache that predates the tap
+    vi.mocked(doses.listDoses).mockResolvedValue([row()])
+    await open([sentTap('taken', tappedAt)])
+    await r.syncReminders()
+    expect(JSON.parse(localStorage.getItem(ACTIONS)!)).toHaveLength(1)
+    expect(r.withKeptTaps([row()])[0]).toMatchObject({ status: 'taken' })
+  })
+
+  it('with fresh server data, a sent Taken is dropped: the server has it', async () => {
     vi.mocked(doses.listDoses).mockResolvedValue([row({ status: 'taken', acted_at: new Date(tappedAt).toISOString() })])
     await open([sentTap('taken', tappedAt)])
     expect(doses.setDoseStatus).not.toHaveBeenCalled()
     expect(localStorage.getItem(ACTIONS)).toBeNull()
   })
 
-  it('online, a sent Taken undone on another device since reads pending again', async () => {
-    vi.mocked(doses.listDoses).mockResolvedValue([row()])
+  it('with fresh server data, a sent Taken undone on another device since is dropped and reads pending', async () => {
+    vi.mocked(doses.listDoses).mockResolvedValue([row()]) // the server says pending
     await open([sentTap('taken', tappedAt)])
     expect(doses.setDoseStatus).not.toHaveBeenCalled()
     expect(localStorage.getItem(ACTIONS)).toBeNull()
     expect(r.withKeptTaps([row()])).toEqual([row()])
   })
 
-  it('a sent Snooze is not sent again; kept offline, dropped once online', async () => {
-    net.online = false
+  it('a sent Snooze is not sent again; kept on cached data, dropped on fresh server data', async () => {
+    net.fresh = false
     vi.mocked(doses.listDoses).mockResolvedValue([row()])
     vi.setSystemTime(tappedAt + 1000)
     await open([sentTap('snooze', tappedAt)])
     expect(doses.snoozeDose).not.toHaveBeenCalled()
     expect(JSON.parse(localStorage.getItem(ACTIONS)!)).toHaveLength(1)
-    net.online = true
+    net.fresh = true
     await r.syncReminders()
     expect(doses.snoozeDose).not.toHaveBeenCalled()
     expect(localStorage.getItem(ACTIONS)).toBeNull()

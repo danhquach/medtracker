@@ -187,11 +187,13 @@ describe('sync engine', () => {
     const meds = await sync.readThrough(fetch, (c) => c.meds, (c, v) => ({ ...c, meds: v }))
     expect(stockOf({ meds })).toBe(15)
     expect(fetch).not.toHaveBeenCalled()
+    expect(sync.fromServer(meds)).toBe(false)
   })
 
   it('readThrough writes fresh data through when online', async () => {
     const meds = await sync.readThrough(() => Promise.resolve([med(42)]), (c) => c.meds, (c, v) => ({ ...c, meds: v }))
     expect(stockOf({ meds })).toBe(42)
+    expect(sync.fromServer(meds)).toBe(true)
     const s = await store.openStore(user.id)
     expect(stockOf(await s.readCache())).toBe(42)
     s.close()
@@ -213,6 +215,7 @@ describe('sync engine', () => {
   it('readThrough falls back to cache on a network error', async () => {
     const meds = await sync.readThrough(() => Promise.reject(new TypeError('Failed to fetch')), (c) => c.meds, (c, v) => ({ ...c, meds: v }))
     expect(stockOf({ meds })).toBe(10)
+    expect(sync.fromServer(meds)).toBe(false)
   })
 
   it('readThrough rethrows a network error when nothing was ever cached', async () => {
