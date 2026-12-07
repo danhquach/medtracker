@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DoseEvent, Medication, Profile, Schedule } from '../lib/types'
 
 const h = vi.hoisted(() => {
@@ -38,7 +38,9 @@ vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => true, i
 vi.mock('@capacitor/local-notifications', () => ({ LocalNotifications: h.ln }))
 vi.mock('../data/meds', () => ({ listMeds: vi.fn(), listSchedules: vi.fn() }))
 vi.mock('../data/profile', () => ({ getProfile: vi.fn() }))
-vi.mock('../data/offline/sync', () => ({ subscribe: vi.fn() }))
+// fresh: the doses read came from the server; false: the cache answered (offline, or a flush pending).
+const net = vi.hoisted(() => ({ fresh: true }))
+vi.mock('../data/offline/sync', () => ({ subscribe: vi.fn(), fromServer: () => net.fresh }))
 vi.mock('../data/doses', () => ({ listDoses: vi.fn(), setDoseStatus: vi.fn(), snoozeDose: vi.fn(), SNOOZE_MINUTES: [5, 10, 15, 30, 60] }))
 vi.mock('../lib/supabase', () => ({ supabase: { functions: { invoke: h.invoke } } }))
 
@@ -92,24 +94,39 @@ describe('checking a reminder as it rings (MT-152)', () => {
   const extras = () => (h.ln.schedule.mock.calls.at(-1)![0].notifications as unknown as { extra: Record<string, unknown> }[]).map((n) => n.extra)
 
   it('each reminder carries what it needs to ask the server, with a token fetched once and kept', async () => {
-    h.invoke.mockResolvedValue({ data: { token: 't1', exp: NOW + 14 * DAY }, error: null })
+    h.invoke.mockResolvedValue({ data: { token: 't1', exp: NOW + 14 * DAY, actToken: 'a1' }, error: null })
     await r.syncReminders()
     expect(h.invoke).toHaveBeenCalledWith('reminder-check', { body: {} })
     for (const e of extras()) {
       expect(e.check).toEqual({ url: expect.stringMatching(/\/functions\/v1\/reminder-check$/), apikey: expect.any(String), token: 't1' })
+      // MT-176: what the Taken/Snooze buttons send a tap with
+      expect(e.act).toEqual({ url: expect.stringMatching(/\/functions\/v1\/reminder-act$/), apikey: expect.any(String), token: 'a1' })
     }
     await r.syncReminders()
     expect(h.invoke).toHaveBeenCalledTimes(1)
   })
 
   it('renews the token while it still covers the planned week, keeping the old one if that fails', async () => {
-    localStorage.setItem('medtracker-reminder-check', JSON.stringify({ token: 'old', exp: NOW + 7.5 * DAY }))
+    localStorage.setItem('medtracker-reminder-check', JSON.stringify({ token: 'old', exp: NOW + 7.5 * DAY, actToken: 'olda' }))
     await r.syncReminders()
     expect(h.invoke).toHaveBeenCalledTimes(1)
     expect(extras()[0].check).toMatchObject({ token: 'old' })
-    h.invoke.mockResolvedValue({ data: { token: 'new', exp: NOW + 14 * DAY }, error: null })
+    h.invoke.mockResolvedValue({ data: { token: 'new', exp: NOW + 14 * DAY, actToken: 'newa' }, error: null })
     await r.syncReminders()
     expect(extras()[0].check).toMatchObject({ token: 'new' })
+    expect(extras()[0].act).toMatchObject({ token: 'newa' })
+  })
+
+  it('a token kept before the act token existed is renewed to get one; a server without it leaves reminders with no act (MT-176)', async () => {
+    localStorage.setItem('medtracker-reminder-check', JSON.stringify({ token: 'old', exp: NOW + 14 * DAY }))
+    h.invoke.mockResolvedValue({ data: { token: 'new', exp: NOW + 14 * DAY }, error: null }) // an older server
+    await r.syncReminders()
+    expect(h.invoke).toHaveBeenCalledTimes(1)
+    expect(extras()[0].check).toMatchObject({ token: 'new' })
+    expect(extras()[0]).not.toHaveProperty('act')
+    await r.syncReminders()
+    expect(h.invoke).toHaveBeenCalledTimes(1) // not asked again on every sync
+    expect(extras()[0]).not.toHaveProperty('act')
   })
 
   it('rings without asking when there is no token (signed out, never online, mock backend)', async () => {
@@ -446,6 +463,89 @@ describe('notification buttons with the app closed (MT-145)', () => {
   it('an installed app without the background buttons still starts', async () => {
     h.ln.reminderActions.mockRejectedValueOnce(new Error('not implemented'))
     await expect(r.startReminders()).resolves.toBeUndefined()
+  })
+})
+
+describe('a tap the phone already sent to the server (MT-176)', () => {
+  const sentTap = (actionId: string, actedAt: number) => ({
+    actionId,
+    actedAt,
+    sent: true,
+    notification: { id: reminderId('m1', DUE), title: '', body: '', extra: { medId: 'm1', scheduledFor: DUE } },
+  })
+  const ACTIONS = 'medtracker-reminder-actions'
+  const tappedAt = Date.parse(DUE) + 60_000
+  const settle = async () => {
+    await until(() => localStorage.getItem(ACTIONS) !== null || vi.mocked(doses.listDoses).mock.calls.length > 1)
+    await r.syncReminders()
+  }
+  const open = async (taps: unknown[]) => {
+    h.taps.push(...taps)
+    await r.startReminders()
+    await settle()
+  }
+
+  afterEach(() => {
+    net.fresh = true
+  })
+
+  it('on cached data, a sent Taken is not sent again and shows as taken over the cached list', async () => {
+    net.fresh = false
+    vi.mocked(doses.listDoses).mockResolvedValue([row()]) // cached before the tap
+    await open([sentTap('taken', tappedAt)])
+    expect(doses.setDoseStatus).not.toHaveBeenCalled()
+    expect(JSON.parse(localStorage.getItem(ACTIONS)!)).toEqual([expect.objectContaining({ action: 'taken', sent: true, at: tappedAt })])
+    expect(r.withKeptTaps([row()])[0]).toMatchObject({ status: 'taken', acted_at: new Date(tappedAt).toISOString() })
+    expect(h.taps).toEqual([]) // the phone may forget it: the app holds it now
+  })
+
+  it('on cached data, even online, a sent Taken stays until the server itself has answered', async () => {
+    net.fresh = false // listDoses fell back to a cache that predates the tap
+    vi.mocked(doses.listDoses).mockResolvedValue([row()])
+    await open([sentTap('taken', tappedAt)])
+    await r.syncReminders()
+    expect(JSON.parse(localStorage.getItem(ACTIONS)!)).toHaveLength(1)
+    expect(r.withKeptTaps([row()])[0]).toMatchObject({ status: 'taken' })
+  })
+
+  it('with fresh server data, a sent Taken is dropped: the server has it', async () => {
+    vi.mocked(doses.listDoses).mockResolvedValue([row({ status: 'taken', acted_at: new Date(tappedAt).toISOString() })])
+    await open([sentTap('taken', tappedAt)])
+    expect(doses.setDoseStatus).not.toHaveBeenCalled()
+    expect(localStorage.getItem(ACTIONS)).toBeNull()
+  })
+
+  it('with fresh server data, a sent Taken undone on another device since is dropped and reads pending', async () => {
+    vi.mocked(doses.listDoses).mockResolvedValue([row()]) // the server says pending
+    await open([sentTap('taken', tappedAt)])
+    expect(doses.setDoseStatus).not.toHaveBeenCalled()
+    expect(localStorage.getItem(ACTIONS)).toBeNull()
+    expect(r.withKeptTaps([row()])).toEqual([row()])
+  })
+
+  it('a sent Snooze is not sent again; kept on cached data, dropped on fresh server data', async () => {
+    net.fresh = false
+    vi.mocked(doses.listDoses).mockResolvedValue([row()])
+    vi.setSystemTime(tappedAt + 1000)
+    await open([sentTap('snooze', tappedAt)])
+    expect(doses.snoozeDose).not.toHaveBeenCalled()
+    expect(JSON.parse(localStorage.getItem(ACTIONS)!)).toHaveLength(1)
+    net.fresh = true
+    await r.syncReminders()
+    expect(doses.snoozeDose).not.toHaveBeenCalled()
+    expect(localStorage.getItem(ACTIONS)).toBeNull()
+  })
+
+  it('still re-plans reminders after a sent tap', async () => {
+    vi.mocked(doses.listDoses).mockResolvedValue([row({ status: 'taken' })])
+    await open([sentTap('taken', tappedAt)])
+    expect(h.ln.schedule).toHaveBeenCalled()
+  })
+
+  it('a tap not marked sent is sent as before', async () => {
+    vi.mocked(doses.listDoses).mockResolvedValue([row()])
+    await open([{ ...sentTap('taken', tappedAt), sent: undefined }])
+    expect(doses.setDoseStatus).toHaveBeenCalledWith('d1', 'taken', new Date(tappedAt).toISOString())
   })
 })
 
