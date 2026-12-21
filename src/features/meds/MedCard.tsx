@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { refillState } from '../../../supabase/functions/_shared/refill'
+import { refillState } from '../../lib/refill'
 import type { Medication, Schedule } from '../../lib/types'
 import { scheduleSummary, stockUnit } from './summary'
 import { Button } from '../../components/Button'
