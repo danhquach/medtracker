@@ -402,4 +402,75 @@ describe('MedForm', () => {
     submit()
     expect(within(await screen.findByRole('alert')).getByText('boom')).toBeTruthy()
   })
+
+  describe('text length limits (MT-196)', () => {
+    const long = (n: number) => 'x'.repeat(n)
+    const existing: Medication = {
+      id: 'm1', user_id: 'u1', name: long(120), strength: long(60), form: 'tablet', notes: long(1200), units_per_dose: 1,
+      stock: null, refill_threshold_days: 7, notify: true, paused: false, refill_alerted_at: null, created_at: '', updated_at: '',
+    }
+    const renderEdit = () =>
+      render(<MedForm med={existing} meds={[existing]} remoteSuggestions today="2026-10-19" onSave={onSave} onCancel={onCancel} />)
+    // The field is invalid and points at its error among its descriptions (a limit hint can come first).
+    const limitError = (label: string, message: string) => {
+      const el = screen.getByLabelText(label)
+      expect(el.getAttribute('aria-invalid')).toBe('true')
+      const texts = el.getAttribute('aria-describedby')!.split(' ').map((i) => document.getElementById(i)?.textContent)
+      expect(texts).toContain(message)
+    }
+
+    it('caps Name, Strength and Notes but not the DIN/NPN field', () => {
+      renderForm()
+      expect(screen.getByLabelText('Name').getAttribute('maxLength')).toBe('100')
+      expect(screen.getByLabelText('Strength').getAttribute('maxLength')).toBe('50')
+      expect(screen.getByLabelText('Notes').getAttribute('maxLength')).toBe('1000')
+      expect(screen.getByLabelText('DIN or NPN (on the label)').hasAttribute('maxLength')).toBe(false)
+    })
+
+    it('shows a hint once the text reaches the limit', () => {
+      renderForm()
+      type('Name', long(99))
+      expect(screen.queryByText('Up to 100 characters')).toBeNull()
+      type('Name', long(100))
+      const hint = screen.getByText('Up to 100 characters')
+      expect(screen.getByLabelText('Name').getAttribute('aria-describedby')).toContain(hint.id)
+    })
+
+    it('rejects a changed over-limit field with its message and does not save', () => {
+      renderEdit()
+      type('Name', long(101))
+      submit()
+      limitError('Name', 'Name must be 100 characters or fewer')
+      expect(onSave).not.toHaveBeenCalled()
+    })
+
+    it('rejects a changed over-limit strength and notes', () => {
+      renderEdit()
+      type('Strength', long(51))
+      type('Notes', long(1001))
+      submit()
+      limitError('Strength', 'Strength must be 50 characters or fewer')
+      limitError('Notes', 'Notes must be 1000 characters or fewer')
+      expect(onSave).not.toHaveBeenCalled()
+    })
+
+    it('saves an existing med whose over-limit fields were left untouched', async () => {
+      renderEdit()
+      submit()
+      await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+      expect(onSave.mock.calls[0][0]).toMatchObject({ name: existing.name, strength: existing.strength, notes: existing.notes })
+    })
+
+    it('truncates product data longer than the limits when a match fills the form', async () => {
+      lists.din = ready({ '02242963': { ...ADVIL, name: long(130), strength: long(80) } })
+      try {
+        renderForm()
+        type('DIN or NPN (on the label)', '02242963')
+        await waitFor(() => expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe(long(100)))
+        expect((screen.getByLabelText('Strength') as HTMLInputElement).value).toBe(long(50))
+      } finally {
+        lists.din = ready({ '02242963': ADVIL })
+      }
+    })
+  })
 })

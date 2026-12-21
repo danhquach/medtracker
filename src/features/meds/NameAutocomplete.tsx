@@ -4,6 +4,7 @@ import type { Suggestion } from '../autocomplete/sources'
 import { useSuggestions } from '../autocomplete/useSuggestions'
 import { Button } from '../../components/Button'
 import { TextField } from '../../components/Field'
+import { MED_TEXT_LIMITS, limitHint } from './validate'
 
 export default function NameAutocomplete({
   value,
@@ -63,7 +64,8 @@ export default function NameAutocomplete({
         }}
         error={error}
         className={fromLabel ? 'from-label' : undefined}
-        hint={fromLabel ? 'from label' : undefined}
+        maxLength={MED_TEXT_LIMITS.name}
+        hint={[fromLabel ? 'from label' : undefined, limitHint('name', value)].filter(Boolean).join(' · ') || undefined}
       />
       {showing && (
         <div className="suggestions" id={listId}>

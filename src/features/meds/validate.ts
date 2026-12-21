@@ -1,7 +1,46 @@
 import type { MedForm as MedFormKind, Schedule } from '../../lib/types'
 
+/** Longest text a med may hold (MT-196). Mirrored in supabase/migrations/0015_med_text_limits.sql. */
+export const MED_TEXT_LIMITS = { name: 100, strength: 50, notes: 1000 } as const
+export type LimitedField = keyof typeof MED_TEXT_LIMITS
+const LABELS: Record<LimitedField, string> = { name: 'Name', strength: 'Strength', notes: 'Notes' }
+
+/** Cuts text to a field's limit (product data from a DIN/NPN match can be longer). */
+export function clip(field: LimitedField, s: string): string {
+  // Whole characters only, so an emoji is never split in half.
+  let out = ''
+  for (const ch of s) {
+    if (out.length + ch.length > MED_TEXT_LIMITS[field]) break
+    out += ch
+  }
+  return out
+}
+
+/** Shown under a field whose text has reached its limit, so a silently cut paste is noticed. */
+export const limitHint = (field: LimitedField, value: string) =>
+  value.length >= MED_TEXT_LIMITS[field] ? `Up to ${MED_TEXT_LIMITS[field]} characters` : undefined
+
+/**
+ * Over-limit fields, as errors. A field is only checked when it differs from `original` (the stored
+ * value of the med being edited), so an old med with long text still saves until that field is changed.
+ */
+export function textLimitErrors(
+  next: Partial<Record<LimitedField, string | null>>,
+  original?: Partial<Record<LimitedField, string | null>>,
+): FieldErrors {
+  const errors: FieldErrors = {}
+  for (const f of Object.keys(MED_TEXT_LIMITS) as LimitedField[]) {
+    const v = next[f] ?? ''
+    if (v.length > MED_TEXT_LIMITS[f] && (!original || v.trim() !== (original[f] ?? '').trim()))
+      errors[f] = `${LABELS[f]} must be ${MED_TEXT_LIMITS[f]} characters or fewer`
+  }
+  return errors
+}
+
 export interface MedDraft {
   name: string
+  strength?: string
+  notes?: string
   units_per_dose: string
   stock: string
   refill_threshold_days: string
@@ -27,9 +66,14 @@ export type FieldErrors = Record<string, string>
 export const invalidProps = (message: string | undefined, id: string) =>
   message ? { 'aria-invalid': true, 'aria-describedby': id } : {}
 
-export function validateMed(med: MedDraft, schedules: ScheduleDraft[]): FieldErrors {
+export function validateMed(
+  med: MedDraft,
+  schedules: ScheduleDraft[],
+  original?: Partial<Record<LimitedField, string | null>>,
+): FieldErrors {
   const errors: FieldErrors = {}
   if (!med.name.trim()) errors.name = 'Name is required'
+  Object.assign(errors, textLimitErrors({ name: med.name.trim(), strength: med.strength?.trim(), notes: med.notes?.trim() }, original))
   const units = num(med.units_per_dose)
   if (!(units > 0) || !Number.isFinite(units)) errors.units_per_dose = 'Amount per dose must be greater than 0'
   if (med.stock.trim() !== '') {

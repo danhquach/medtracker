@@ -1,6 +1,6 @@
 import type { RefObject } from 'react'
 import { NumberField, SelectField, TextField } from '../../components/Field'
-import { FORMS, type FieldErrors } from './validate'
+import { FORMS, MED_TEXT_LIMITS, limitHint, type FieldErrors } from './validate'
 
 export interface DetailsValues {
   strength: string
@@ -41,7 +41,10 @@ export default function MedDetailsFields({
           value={values.strength}
           onChange={(e) => set.strength(e.target.value)}
           placeholder="e.g. 200 mg"
+          maxLength={MED_TEXT_LIMITS.strength}
+          error={errors.strength}
           {...fromLabelProps('strength', values.strength)}
+          hint={[fromLabelProps('strength', values.strength).hint, limitHint('strength', values.strength)].filter(Boolean).join(' · ') || undefined}
         />
         <SelectField label="Form" value={values.form} onChange={(e) => set.form(e.target.value)} {...fromLabelProps('form', values.form)}>
           <option value="">—</option>
@@ -51,7 +54,14 @@ export default function MedDetailsFields({
             </option>
           ))}
         </SelectField>
-        <TextField label="Notes" value={values.notes} onChange={(e) => set.notes(e.target.value)} />
+        <TextField
+          label="Notes"
+          value={values.notes}
+          onChange={(e) => set.notes(e.target.value)}
+          maxLength={MED_TEXT_LIMITS.notes}
+          error={errors.notes}
+          hint={limitHint('notes', values.notes)}
+        />
         <NumberField
           label={`Amount per dose (${unit})`}
           value={values.units}

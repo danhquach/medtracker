@@ -3,6 +3,7 @@
 // the hosted (production) project. Mirrors only the calls the app makes, and only roughly the
 // server rules in supabase/migrations.
 import { generateLocalDoses } from '../data/offline/generate'
+import { textLimitErrors } from '../features/meds/validate'
 import { todayIn } from '../features/today/dayRange'
 import type { DoseEvent, Medication, Profile, Schedule } from './types'
 
@@ -136,8 +137,12 @@ const rpcs: Record<string, (a: Row) => Result> = {
       const existing = db.tables.medications.find((x) => x.id === id)
       if (existing) return existing.user_id === uid() ? ok(id) : fail('medication id belongs to another user')
     }
+    // 0015: new text over a limit is refused; on edit only a field that differs from the stored one.
+    const stored = id && !a.p_create ? db.tables.medications.find((x) => x.id === id && x.user_id === uid()) : undefined
+    const tooLong = Object.values(textLimitErrors(input as never, stored as never))[0]
+    if (tooLong) return fail(tooLong)
     if (id && !a.p_create) {
-      const m = db.tables.medications.find((x) => x.id === id && x.user_id === uid())
+      const m = stored
       if (!m) return fail('medication not found')
       Object.assign(m, input, { updated_at: now() })
     } else {

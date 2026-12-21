@@ -11,7 +11,7 @@ import DinNpnField from './DinNpnField'
 import NameAutocomplete from './NameAutocomplete'
 import ScheduleEditor from './ScheduleEditor'
 import { isStopped, stockUnit } from './summary'
-import { FORMS, toMedInput, toScheduleInput, validateMed, type FieldErrors, type ScheduleDraft } from './validate'
+import { FORMS, clip, toMedInput, toScheduleInput, validateMed, type FieldErrors, type ScheduleDraft } from './validate'
 
 export default function MedForm({
   med,
@@ -56,7 +56,8 @@ export default function MedForm({
   const unit = stockUnit((FORMS as string[]).includes(form) ? (form as MedFormKind) : null, 2)
   const draft = { name, strength, form, notes, notify, units_per_dose: units, stock, refill_threshold_days: threshold }
   // Errors show from the first Save on and update as the user fixes them.
-  const errors: FieldErrors = attempt > 0 ? validateMed(draft, drafts) : {}
+  const original = med ? { name: med.name, strength: med.strength, notes: med.notes } : undefined
+  const errors: FieldErrors = attempt > 0 ? validateMed(draft, drafts, original) : {}
   // A filled form can't be saved until the user ticks that they checked it against the label.
   const needsTick = labelFill !== null && !checked
   /** A field still holding the value the match put there. */
@@ -82,12 +83,13 @@ export default function MedForm({
 
   // A new match overwrites name, strength and form even if hand-edited; safe because the tick resets.
   function fillFrom(p: Product, viaScan: boolean) {
-    setName(p.name)
-    setStrength(p.strength)
-    setForm(p.form)
+    const filled = { name: clip('name', p.name), strength: clip('strength', p.strength), form: p.form }
+    setName(filled.name)
+    setStrength(filled.strength)
+    setForm(filled.form)
     setChips([])
     if (moreRef.current) moreRef.current.open = true
-    setLabelFill({ number: p.number, kind: p.kind, discontinued: p.discontinued, filled: { name: p.name, strength: p.strength, form: p.form }, viaScan })
+    setLabelFill({ number: p.number, kind: p.kind, discontinued: p.discontinued, filled, viaScan })
     setChecked(false)
   }
 
@@ -109,7 +111,7 @@ export default function MedForm({
     if (needsTick) return
     setSaveError(null)
     setAttempt((n) => n + 1)
-    if (Object.keys(validateMed(draft, drafts)).length > 0) return
+    if (Object.keys(validateMed(draft, drafts, original)).length > 0) return
     setSaving(true)
     // Untouched stock on edit is left out, so a refill or dose taken while the form was open isn't overwritten.
     const { stock: newStock, ...input } = toMedInput(draft)
