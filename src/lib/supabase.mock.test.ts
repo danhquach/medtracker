@@ -70,3 +70,25 @@ describe('mock offline sync RPCs', () => {
     expect(offline).toEqual(['offline'])
   })
 })
+
+describe('mock save_med text limits (MT-196)', () => {
+  const long = (n: number) => 'x'.repeat(n)
+  const save = (p_med: object, p_create = false) => supabase.rpc('save_med', { p_med, p_schedules: [], p_create })
+
+  it('rejects a new med over a limit', async () => {
+    expect((await save({ ...med, name: long(101) })).error?.message).toBe('Name must be 100 characters or fewer')
+    expect((await save({ ...med, strength: long(51) }, true)).error?.message).toBe('Strength must be 50 characters or fewer')
+    expect((await save({ ...med, notes: long(1001) })).error?.message).toBe('Notes must be 1000 characters or fewer')
+  })
+
+  it('on edit rejects only a changed over-limit field', async () => {
+    const id = crypto.randomUUID()
+    expect((await save({ ...med, id, notes: long(1200) }, true)).error?.message).toMatch(/Notes/)
+    // seed a legacy long row directly, as an older app version could have saved it
+    const row = { ...med, name: 'Old', notes: 'ok' }
+    const { data: legacy } = await save(row)
+    await supabase.from('medications').update({ notes: long(1200) }).eq('id', legacy as string)
+    expect((await save({ ...row, id: legacy, notes: long(1200) })).error).toBeNull()
+    expect((await save({ ...row, id: legacy, notes: long(1201) })).error?.message).toMatch(/Notes/)
+  })
+})
