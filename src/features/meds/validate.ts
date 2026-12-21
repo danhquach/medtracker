@@ -1,4 +1,4 @@
-import type { Schedule } from '../../lib/types'
+import type { MedForm as MedFormKind, Schedule } from '../../lib/types'
 
 export interface MedDraft {
   name: string
@@ -16,6 +16,8 @@ export interface ScheduleDraft {
   end_date: string
 }
 
+export const FORMS: MedFormKind[] = ['tablet', 'capsule', 'liquid', 'other']
+
 const num = (s: string): number => (s.trim() === '' ? NaN : Number(s))
 
 /** Field key → message. Schedule fields are keyed by index, e.g. `0.times`, `1.end_date`. */
@@ -29,10 +31,10 @@ export function validateMed(med: MedDraft, schedules: ScheduleDraft[]): FieldErr
   const errors: FieldErrors = {}
   if (!med.name.trim()) errors.name = 'Name is required'
   const units = num(med.units_per_dose)
-  if (!(units > 0)) errors.units_per_dose = 'Amount per dose must be greater than 0'
+  if (!(units > 0) || !Number.isFinite(units)) errors.units_per_dose = 'Amount per dose must be greater than 0'
   if (med.stock.trim() !== '') {
     const stock = num(med.stock)
-    if (!(stock >= 0)) errors.stock = 'Stock must be 0 or more (or left empty to not track)'
+    if (!(stock >= 0) || !Number.isFinite(stock)) errors.stock = 'Stock must be 0 or more (or left empty to not track)'
   }
   const threshold = num(med.refill_threshold_days)
   if (!Number.isInteger(threshold) || threshold < 1)

@@ -3,49 +3,15 @@ import type { Medication, MedForm as MedFormKind, Schedule } from '../../lib/typ
 import type { MedInput, ScheduleInput } from '../../data/meds'
 import type { Suggestion } from '../autocomplete/sources'
 import type { Product } from '../dinLookup/types'
+import { Button } from '../../components/Button'
+import MedDetailsFields from './MedDetailsFields'
+import { LabelCheck, LabelFillNotice, type LabelFill } from './LabelFill'
+import { draftOf, newSchedule, scheduleErrors } from './scheduleDrafts'
 import DinNpnField from './DinNpnField'
 import NameAutocomplete from './NameAutocomplete'
 import ScheduleEditor from './ScheduleEditor'
 import { isStopped, stockUnit } from './summary'
-import { toMedInput, toScheduleInput, validateMed, type FieldErrors, type ScheduleDraft } from './validate'
-import { Button } from '../../components/Button'
-import { NumberField, SelectField, TextField } from '../../components/Field'
-import { Notice } from '../../components/layout'
-
-const FORMS: MedFormKind[] = ['tablet', 'capsule', 'liquid', 'other']
-
-const hhmm = (t: string) => t.slice(0, 5)
-const draftOf = (s: Schedule): ScheduleDraft => ({
-  kind: s.kind,
-  times: (s.times ?? []).map(hhmm),
-  weekdays: s.weekdays ?? [],
-  interval_days: s.interval_days?.toString() ?? '',
-  start_date: s.start_date ?? '',
-  end_date: s.end_date ?? '',
-})
-const newSchedule = (): ScheduleDraft => ({
-  kind: 'daily',
-  times: ['09:00'],
-  weekdays: [],
-  interval_days: '',
-  start_date: '',
-  end_date: '',
-})
-
-/** A form filled from a DIN/NPN match, with the values as filled. */
-type LabelFill = Pick<Product, 'number' | 'kind' | 'discontinued'> & {
-  filled: { name: string; strength: string; form: string }
-  /** The number was read from a label photo (MT-105). */
-  viaScan: boolean
-}
-
-/** This schedule's errors with the `<index>.` prefix stripped. */
-const scheduleErrors = (errors: FieldErrors, i: number): FieldErrors =>
-  Object.fromEntries(
-    Object.entries(errors)
-      .filter(([k]) => k.startsWith(`${i}.`))
-      .map(([k, v]) => [k.slice(`${i}.`.length), v]),
-  )
+import { FORMS, toMedInput, toScheduleInput, validateMed, type FieldErrors, type ScheduleDraft } from './validate'
 
 export default function MedForm({
   med,
@@ -164,23 +130,7 @@ export default function MedForm({
     <form className="stack med-form" onSubmit={submit} noValidate ref={formRef}>
       {/* New meds only. */}
       {!med && <DinNpnField value={din} onChange={changeDin} onMatch={fillFrom} />}
-      {!med && (
-        <Notice tone="warning">
-          {labelFill && (
-            <>
-              <strong className="label-fill-warn">⚠️ Check every detail against your label before saving.</strong>
-              <span className="label-fill-from">
-                Filled from {labelFill.kind} <span className="label-number">{labelFill.number}</span>
-              </span>
-              <ul className="label-fill-notes">
-                <li>The number or the product details may be wrong or out of date.</li>
-                {labelFill.discontinued && <li>This product is marked discontinued by Health Canada.</li>}
-                {labelFill.viaScan && <li>The number was read by the camera, so compare the digits with the label too.</li>}
-              </ul>
-            </>
-          )}
-        </Notice>
-      )}
+      {!med && <LabelFillNotice labelFill={labelFill} />}
       <NameAutocomplete
         value={name}
         onChange={(v) => {
@@ -226,51 +176,15 @@ export default function MedForm({
         Add schedule
       </Button>
 
-      <details className="more" ref={moreRef} open={!!med || undefined}>
-        <summary>More details</summary>
-        <div className="stack">
-          <TextField
-            label="Strength"
-            value={strength}
-            onChange={(e) => setStrength(e.target.value)}
-            placeholder="e.g. 200 mg"
-            {...fromLabelProps('strength', strength)}
-          />
-          <SelectField label="Form" value={form} onChange={(e) => setForm(e.target.value)} {...fromLabelProps('form', form)}>
-            <option value="">—</option>
-            {FORMS.map((f) => (
-              <option key={f} value={f}>
-                {f}
-              </option>
-            ))}
-          </SelectField>
-          <TextField label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
-          <NumberField
-            label={`Amount per dose (${unit})`}
-            value={units}
-            onChange={(e) => setUnits(e.target.value)}
-            error={errors.units_per_dose}
-          />
-          <NumberField
-            label={`Stock (${unit})`}
-            value={stock}
-            onChange={(e) => setStock(e.target.value)}
-            placeholder="Leave empty to not track"
-            error={errors.stock}
-          />
-          <NumberField
-            label="Refill threshold (days)"
-            inputMode="numeric"
-            step={undefined}
-            value={threshold}
-            onChange={(e) => setThreshold(e.target.value)}
-            error={errors.refill_threshold_days}
-          />
-          <label>
-            <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} style={{ display: 'inline', width: 'auto' }} /> Remind me
-          </label>
-        </div>
-      </details>
+      <MedDetailsFields
+        detailsRef={moreRef}
+        open={!!med}
+        values={{ strength, form, notes, units, stock, threshold, notify }}
+        set={{ strength: setStrength, form: setForm, notes: setNotes, units: setUnits, stock: setStock, threshold: setThreshold, notify: setNotify }}
+        unit={unit}
+        errors={errors}
+        fromLabelProps={fromLabelProps}
+      />
 
       <div className="form-actions">
         {saveError && (
@@ -278,24 +192,7 @@ export default function MedForm({
             {saveError}
           </p>
         )}
-        {labelFill && (
-          <div className={needsTick ? 'label-check needs-tick' : 'label-check'}>
-            <label>
-              <input
-                type="checkbox"
-                checked={checked}
-                onChange={(e) => setChecked(e.target.checked)}
-                aria-describedby={needsTick ? id('tick-hint') : undefined}
-              />
-              <span>I've checked these details against the label.</span>
-            </label>
-            {needsTick && (
-              <p id={id('tick-hint')} className="muted hint">
-                Tick to confirm before saving
-              </p>
-            )}
-          </div>
-        )}
+        {labelFill && <LabelCheck checked={checked} needsTick={needsTick} onChange={setChecked} hintId={id('tick-hint')} />}
         <div className="row">
           <Button type="submit" variant="primary" disabled={saving || needsTick}>
             Save

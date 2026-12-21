@@ -34,6 +34,10 @@ describe('validateMed', () => {
   it('prn needs no times', () => expect(errs({}, [sch({ kind: 'prn', times: [] })])).toEqual([]))
   it('end date must not precede start date', () =>
     expect(errs({}, [sch({ start_date: '2026-10-20', end_date: '2026-10-19' })]).join()).toMatch(/End date/))
+  it('rejects non-finite amounts and stock', () => {
+    expect(errs({ units_per_dose: '1e999' }, [sch()]).join()).toMatch(/Amount per dose/)
+    expect(errs({ stock: '1e999' }, [sch()]).join()).toMatch(/Stock/)
+  })
   it('keys each error to its field, schedule fields by index', () =>
     expect(validateMed({ ...med, name: '' }, [sch(), sch({ kind: 'weekdays' })])).toEqual({
       name: 'Name is required',
