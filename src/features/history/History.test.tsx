@@ -17,12 +17,13 @@ const api = vi.hoisted(() => ({
   listDoses: vi.fn(),
   firstDoseAt: vi.fn(),
   listMeds: vi.fn(),
+  listSchedules: vi.fn(),
   setDoseStatus: vi.fn(),
   closeOne: vi.fn(),
   profile: { profile: { time_zone: 'America/Toronto' } as unknown, error: null as string | null, retry: vi.fn() },
 }))
 vi.mock('../auth/useProfile', () => ({ useProfileState: () => api.profile }))
-vi.mock('../../data/meds', () => ({ listMeds: api.listMeds }))
+vi.mock('../../data/meds', () => ({ listMeds: api.listMeds, listSchedules: api.listSchedules }))
 vi.mock('../../data/doses', () => ({
   listDoses: api.listDoses,
   firstDoseAt: api.firstDoseAt,
@@ -50,6 +51,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-10-19T16:00:00Z'))
   api.listMeds.mockResolvedValue([med('m1', 'Aspirin'), med('m2', 'Paused med', true)])
+  api.listSchedules.mockResolvedValue([])
   // Aug 1 01:00Z = Jul 31 in Toronto: records go back to July.
   api.firstDoseAt.mockResolvedValue('2026-08-01T01:00:00Z')
   api.listDoses.mockResolvedValue([
@@ -203,11 +205,17 @@ describe('History', () => {
     expect(screen.getByRole('list', { name: 'Legend' })).toBeTruthy()
   })
 
-  it('pages back to earlier months but not past the current one', async () => {
+  it('pages back to earlier months, and ahead only to next month when nothing can run out', async () => {
     renderHistory()
     fireEvent.click(await screen.findByRole('button', { name: 'Month' }))
     await screen.findByRole('heading', { name: 'October 2026' })
-    expect((screen.getByRole('button', { name: 'Next month' }) as HTMLButtonElement).disabled).toBe(true)
+    const next = () => screen.getByRole('button', { name: 'Next month' }) as HTMLButtonElement
+    expect(next().disabled).toBe(false)
+    fireEvent.click(next())
+    expect(await screen.findByRole('heading', { name: 'November 2026' })).toBeTruthy()
+    expect(next().disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Previous month' }))
+    await screen.findByRole('heading', { name: 'October 2026' })
     fireEvent.click(screen.getByRole('button', { name: 'Previous month' }))
     expect(await screen.findByRole('heading', { name: 'September 2026' })).toBeTruthy()
     const [from, to] = api.listDoses.mock.calls.at(-1)!
@@ -287,6 +295,89 @@ describe('History', () => {
     const report = await screen.findByRole('region', { name: 'Monthly report' })
     expect(within(report).getByText('No doses recorded in September 2026.')).toBeTruthy()
     expect(within(report).queryByRole('table')).toBeNull()
+  })
+
+  describe('planned doses until the stock runs out (MT-189)', () => {
+    const stocked = (stock: number | null, paused = false) => {
+      api.listMeds.mockResolvedValue([{ id: 'm1', name: 'Aspirin', paused, stock, units_per_dose: 1 }])
+      api.listSchedules.mockResolvedValue([
+        { medication_id: 'm1', kind: 'daily', times: ['09:00:00'], weekdays: null, interval_days: null, start_date: '2026-10-01', end_date: null },
+      ])
+    }
+    const openMonth = async () => fireEvent.click(await screen.findByRole('button', { name: 'Month' }))
+
+    it('plans doses after tomorrow, marks the last covered one and leaves the report on real doses', async () => {
+      stocked(3)
+      renderHistory()
+      await openMonth()
+      expect(await screen.findByRole('button', { name: /^Wed, Oct 21: 1 Planned$/ })).toBeTruthy()
+      expect(screen.getByRole('button', { name: /^Fri, Oct 23: 1 Planned, last dose, refill needed$/ })).toBeTruthy()
+      expect(screen.getByRole('button', { name: /^Sat, Oct 24: no doses$/ })).toBeTruthy()
+      // the run-out day carries a visible cue, not only the aria-label
+      expect(screen.getByRole('button', { name: /^Fri, Oct 23:/ }).querySelector('.month-day-last')?.textContent).toBe('Last')
+      expect(screen.getByRole('button', { name: /^Wed, Oct 21:/ }).querySelector('.month-day-last')).toBeNull()
+      expect(screen.getByRole('button', { name: /^Mon, Oct 19: 1 Taken, 1 Missed$/ })).toBeTruthy() // real days unchanged
+      fireEvent.click(screen.getByRole('button', { name: /^Fri, Oct 23:/ }))
+      const day = screen.getByRole('region', { name: 'Fri, Oct 23' })
+      expect(within(day).getAllByRole('listitem').map((li) => li.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+        'Aspirin 9:00 AM Planned Last dose — refill needed',
+      ])
+      expect(within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent)).toContain('Planned')
+      const report = await screen.findByRole('region', { name: 'Month-to-date report' })
+      const all = within(within(report).getByRole('table')).getAllByRole('row')[1]
+      expect([...all.children].map((c) => c.textContent)).toEqual(['All meds', '6', '2', '1', '3', '33%']) // real doses only
+      expect((screen.getByRole('button', { name: 'Next month' }) as HTMLButtonElement).disabled).toBe(true)
+    })
+
+    it('pages ahead to the month of the run-out and shows no dose after it', async () => {
+      stocked(60) // Oct 21 + 59 days = Dec 19
+      renderHistory()
+      await openMonth()
+      const next = () => screen.getByRole('button', { name: 'Next month' }) as HTMLButtonElement
+      await screen.findByRole('heading', { name: 'October 2026' })
+      fireEvent.click(next())
+      fireEvent.click(next())
+      await screen.findByRole('heading', { name: 'December 2026' })
+      expect(next().disabled).toBe(true)
+      expect(screen.getByRole('button', { name: /^Sat, Dec 19: 1 Planned, last dose, refill needed$/ })).toBeTruthy()
+      expect(screen.getByRole('button', { name: /^Sun, Dec 20: no doses$/ })).toBeTruthy()
+    })
+
+    it('shows planned doses with no marker when stock is not counted, and none for a paused med', async () => {
+      stocked(null)
+      const first = renderHistory()
+      await openMonth()
+      expect(await screen.findByRole('button', { name: /^Sat, Oct 31: 1 Planned$/ })).toBeTruthy()
+      first.unmount()
+      stocked(3, true)
+      renderHistory()
+      expect(await screen.findByRole('button', { name: /^Wed, Oct 21: no doses$/ })).toBeTruthy()
+    })
+
+    it('re-reads meds and upcoming doses after a dose is marked, so the plan follows the stock', async () => {
+      stocked(3)
+      api.setDoseStatus.mockResolvedValue(dose('d3', 'm1', '2026-10-17T13:00:00Z', 'taken'))
+      renderHistory('/history/m1')
+      const group = await screen.findByRole('group', { name: /Sat, Oct 17/ })
+      const meds = api.listMeds.mock.calls.length
+      const doses = api.listDoses.mock.calls.length
+      fireEvent.click(within(group).getByRole('button', { name: 'Taken' }))
+      await waitFor(() => expect(api.listMeds.mock.calls.length).toBe(meds + 1))
+      expect(api.listDoses.mock.calls.length).toBe(doses + 1)
+      expect(api.listDoses.mock.calls.at(-1)![1]).toBe('2026-10-21T04:00:00.000Z') // through the end of tomorrow
+    })
+
+    it('moves the run-out when stock changed since History was last open', async () => {
+      stocked(3)
+      const first = renderHistory()
+      await openMonth()
+      expect(await screen.findByRole('button', { name: /^Fri, Oct 23: .*last dose/ })).toBeTruthy()
+      first.unmount()
+      stocked(4) // a refill or edit, then back to History
+      renderHistory()
+      expect(await screen.findByRole('button', { name: /^Sat, Oct 24: .*last dose/ })).toBeTruthy()
+      expect(screen.getByRole('button', { name: /^Fri, Oct 23: 1 Planned$/ })).toBeTruthy()
+    })
   })
 
   it("shows a day's doses when the day is tapped", async () => {

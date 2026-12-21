@@ -736,6 +736,16 @@ button.quiet {
   color: var(--text-muted);
 }
 
+.dose-planned,
+.status-planned {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.last-dose {
+  color: var(--warning);
+}
+
 .status-icon {
   display: inline-flex;
   vertical-align: middle;
@@ -909,6 +919,13 @@ fieldset {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
+}
+.month-day-last {
+  flex-basis: 100%;
+  font-size: 0.65rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--warning);
 }
 .month-day-marks svg {
   width: 12px;

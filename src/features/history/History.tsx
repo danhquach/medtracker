@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { Navigate, useParams } from 'react-router-dom'
 import { Empty, Loading } from '../../components/states'
 import { listDoses, setDoseStatus, STALE_DOSE } from '../../data/doses'
-import { listMeds } from '../../data/meds'
+import { listMeds, listSchedules } from '../../data/meds'
 import { DEFAULT_TIME_ZONE } from '../../data/profile'
-import type { DoseEvent, DoseStatus, Medication } from '../../lib/types'
+import type { DoseEvent, DoseStatus, Medication, Schedule } from '../../lib/types'
 import LoadError from '../auth/LoadError'
 import { useProfileState } from '../auth/useProfile'
 import { addDays, localDayRange, todayIn } from '../today/dayRange'
@@ -13,6 +13,7 @@ import { Notice } from '../../components/layout'
 import { closeDoseNotification } from '../../push/closeStale'
 import MedHistory from './MedHistory'
 import MonthView from './MonthView'
+import { planRunOut } from './runout'
 import { Legend } from './StatusIcon'
 import WeekView from './WeekView'
 
@@ -39,6 +40,9 @@ export default function History() {
   const { profile, error: profileError, retry: retryProfile } = useProfileState()
   const tz = profile?.time_zone ?? DEFAULT_TIME_ZONE
   const [meds, setMeds] = useState<Medication[]>([])
+  const [schedules, setSchedules] = useState<Schedule[]>([])
+  // Today's and tomorrow's dose rows: the stock still has to cover the pending ones (MT-189).
+  const [ahead, setAhead] = useState<DoseEvent[]>([])
   const [doses, setDoses] = useState<DoseEvent[]>([])
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -52,10 +56,17 @@ export default function History() {
   useEffect(() => {
     if (!hasProfile) return
     let alive = true
-    Promise.all([listMeds(), listDoses(localDayRange(addDays(today, -29), tz).from, localDayRange(today, tz).to)]).then(
-      ([m, d]) => {
+    Promise.all([
+      listMeds(),
+      listSchedules(),
+      listDoses(localDayRange(addDays(today, -29), tz).from, localDayRange(today, tz).to),
+      listDoses(localDayRange(today, tz).from, localDayRange(addDays(today, 1), tz).to),
+    ]).then(
+      ([m, s, d, a]) => {
         if (!alive) return
         setMeds(m)
+        setSchedules(s)
+        setAhead(a)
         setDoses(d)
         setLoaded(true)
       },
@@ -73,6 +84,21 @@ export default function History() {
   // Active meds first; paused ones keep their past doses, marked as paused.
   const ordered = useMemo(() => [...meds].sort((a, b) => Number(a.paused) - Number(b.paused)), [meds])
 
+  const plans = useMemo(
+    () => new Map(meds.map((m) => [m.id, planRunOut(m, schedules, ahead, today, tz)])),
+    [meds, schedules, ahead, today, tz],
+  )
+
+  // Marking a dose Taken takes units out of the stock, so the plan's inputs are read again.
+  const refreshPlan = () =>
+    Promise.all([listMeds(), listDoses(localDayRange(today, tz).from, localDayRange(addDays(today, 1), tz).to)]).then(
+      ([m, a]) => {
+        setMeds(m)
+        setAhead(a)
+      },
+      () => {}, // best-effort: the plan catches up on the next visit
+    )
+
   const change = async (dose: DoseEvent, status: DoseStatus) => {
     setBusy(dose.id)
     setSaveError(null)
@@ -80,7 +106,10 @@ export default function History() {
       const row = await setDoseStatus(dose.id, status)
       setDoses((ds) => (row ? ds.map((d) => (d.id === row.id ? row : d)) : ds.filter((d) => d.id !== dose.id)))
       if (!row) setSaveError(STALE_DOSE)
-      else if (status !== 'pending') void closeDoseNotification(dose.id)
+      else {
+        if (status !== 'pending') void closeDoseNotification(dose.id)
+        await refreshPlan()
+      }
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : 'Could not save that change')
     } finally {
@@ -134,11 +163,11 @@ export default function History() {
             ))}
           </div>
           {view === 'month' ? (
-            <MonthView meds={ordered} tz={tz} today={today} />
+            <MonthView meds={ordered} plans={plans} tz={tz} today={today} />
           ) : (
             <WeekView meds={ordered} doses={doses} tz={tz} today={today} />
           )}
-          <Legend />
+          <Legend planned={view === 'month'} />
         </>
       )}
     </main>

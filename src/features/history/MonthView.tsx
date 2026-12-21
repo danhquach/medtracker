@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { Loading } from '../../components/states'
 import { firstDoseAt, listDoses } from '../../data/doses'
 import type { DoseEvent, DoseStatus, Medication } from '../../lib/types'
-import { addDays, localDayRange, timeLabel } from '../today/dayRange'
+import { addDays, localDayRange } from '../today/dayRange'
 import { Button } from '../../components/Button'
-import { Notice, Row, RowGroup } from '../../components/layout'
+import { Notice } from '../../components/layout'
 import MonthReport from './MonthReport'
-import StatusIcon from './StatusIcon'
-import { dayHeading, dayOf, fmt, LEGEND, shownStatus, STATUS } from './status'
+import PickedDay from './PickedDay'
+import { lastMonth, plannedByDay, type RunOutPlan } from './runout'
+import { dayHeading, dayOf, fmt, LEGEND, PLANNED, shownStatus, STATUS } from './status'
 
 /** 'YYYY-MM' n months from `month`. */
 function addMonths(month: string, n: number): string {
@@ -16,7 +16,17 @@ function addMonths(month: string, n: number): string {
   return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7)
 }
 
-export default function MonthView({ meds, tz, today }: { meds: Medication[]; tz: string; today: string }) {
+export default function MonthView({
+  meds,
+  plans,
+  tz,
+  today,
+}: {
+  meds: Medication[]
+  plans: Map<string, RunOutPlan>
+  tz: string
+  today: string
+}) {
   const current = today.slice(0, 7)
   const [month, setMonth] = useState(current)
   const [result, setResult] = useState<{ key: string; doses?: DoseEvent[]; error?: string } | null>(null)
@@ -74,6 +84,12 @@ export default function MonthView({ meds, tz, today }: { meds: Medication[]; tz:
     return map
   }, [doses, names, tz])
 
+  // Days after tomorrow come from the schedules and stock, not dose rows (MT-189).
+  const planned = useMemo(() => plannedByDay(plans.values()), [plans])
+  const last = useMemo(() => lastMonth(plans.values(), today), [plans, today])
+  const lastDates = useMemo(() => new Set([...plans.values()].flatMap((p) => (p.lastDate ? [p.lastDate] : []))), [plans])
+  const lastRowIds = useMemo(() => new Set([...plans.values()].flatMap((p) => (p.lastRowId ? [p.lastRowId] : []))), [plans])
+
   const title = fmt(first, { month: 'long', year: 'numeric' })
   const lead = new Date(`${first}T00:00:00Z`).getUTCDay()
   const cells: (string | null)[] = [...Array<null>(lead).fill(null), ...days]
@@ -86,13 +102,19 @@ export default function MonthView({ meds, tz, today }: { meds: Medication[]; tz:
       const s = shownStatus(d, tz, today)
       counts.set(s, (counts.get(s) ?? 0) + 1)
     }
-    return LEGEND.filter((s) => counts.has(s)).map((s) => ({ status: s, n: counts.get(s)! }))
+    const out: { status: DoseStatus | 'planned'; n: number }[] = LEGEND.filter((s) => counts.has(s)).map((s) => ({
+      status: s,
+      n: counts.get(s)!,
+    }))
+    const n = planned.get(date)?.length ?? 0
+    if (n) out.push({ status: 'planned', n })
+    return out
   }
+  const metaOf = (s: DoseStatus | 'planned') => (s === 'planned' ? PLANNED : STATUS[s])
   const go = (n: number) => {
     setPicked(null)
     setMonth((m) => addMonths(m, n))
   }
-  const pickedDoses = picked ? (byDay.get(picked) ?? []) : []
 
   return (
     <>
@@ -101,7 +123,7 @@ export default function MonthView({ meds, tz, today }: { meds: Medication[]; tz:
           ‹
         </Button>
         <h2 id="month-title">{title}</h2>
-        <Button aria-label="Next month" disabled={month >= current} onClick={() => go(1)}>
+        <Button aria-label="Next month" disabled={month >= last} onClick={() => go(1)}>
           ›
         </Button>
       </div>
@@ -128,7 +150,8 @@ export default function MonthView({ meds, tz, today }: { meds: Medication[]; tz:
                   if (!d) return <td key={i} />
                   const counts = countsOf(d)
                   const summary = counts.length
-                    ? counts.map((c) => `${c.n} ${STATUS[c.status].label}`).join(', ')
+                    ? counts.map((c) => `${c.n} ${metaOf(c.status).label}`).join(', ') +
+                      (lastDates.has(d) ? ', last dose, refill needed' : '')
                     : 'no doses'
                   return (
                     <td key={i}>
@@ -141,8 +164,9 @@ export default function MonthView({ meds, tz, today }: { meds: Medication[]; tz:
                       >
                         <span>{Number(d.slice(8))}</span>
                         <span className="month-day-marks" aria-hidden="true">
+                          {lastDates.has(d) && <span className="month-day-last">Last</span>}
                           {counts.map((c) => {
-                            const { Icon } = STATUS[c.status]
+                            const { Icon } = metaOf(c.status)
                             return (
                               <span key={c.status} className={`status-icon dose-${c.status}`}>
                                 <Icon />
@@ -160,31 +184,15 @@ export default function MonthView({ meds, tz, today }: { meds: Medication[]; tz:
         </table>
       )}
       {doses && picked && (
-        <section aria-labelledby="picked-day" className="stack">
-          <h3 id="picked-day">{dayHeading(picked)}</h3>
-          {pickedDoses.length === 0 ? (
-            <p className="muted">No doses on this day.</p>
-          ) : (
-            <RowGroup as="ul" className="history-list">
-              {pickedDoses.map((d) => {
-                const shown = shownStatus(d, tz, today)
-                return (
-                  <Row
-                    key={d.id}
-                    as="li"
-                    name={
-                      <>
-                        <Link to={`/history/${d.medication_id}`}>{names.get(d.medication_id)}</Link>{' '}
-                        <span>{timeLabel(d.scheduled_for, tz)}</span> <StatusIcon status={shown} />{' '}
-                        <span className={`status-${shown}`}>{STATUS[shown].label}</span>
-                      </>
-                    }
-                  />
-                )
-              })}
-            </RowGroup>
-          )}
-        </section>
+        <PickedDay
+          date={picked}
+          doses={byDay.get(picked) ?? []}
+          planned={planned.get(picked) ?? []}
+          names={names}
+          lastRowIds={lastRowIds}
+          tz={tz}
+          today={today}
+        />
       )}
       {doses && <MonthReport doses={doses} meds={meds} month={month} tz={tz} today={today} />}
     </>
