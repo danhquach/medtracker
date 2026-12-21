@@ -14,5 +14,7 @@ export const SettingsIcon = () => (
 export const BackIcon = () => <Icon d="M5 12h14M5 12l6 6M5 12l6-6" />
 export const CheckIcon = () => <Icon d="M5 12l5 5L20 7" />
 export const SkipIcon = () => <Icon d="M5 5v14l9-7zM19 5v14" />
+// A ring of dots: a dose that is planned, not yet due.
+export const PlannedIcon = () => <Icon d="M12 4v.01M17.66 6.34v.01M20 12v.01M17.66 17.66v.01M12 20v.01M6.34 17.66v.01M4 12v.01M6.34 6.34v.01" />
 export const CrossIcon = () => <Icon d="M6 6l12 12M18 6L6 18" />
 export const CircleIcon = () => <Icon d="M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0" />

@@ -1,4 +1,4 @@
-import { CheckIcon, CircleIcon, CrossIcon, SkipIcon } from '../../components/icons'
+import { CheckIcon, CircleIcon, CrossIcon, PlannedIcon, SkipIcon } from '../../components/icons'
 import type { DoseEvent, DoseStatus } from '../../lib/types'
 import { todayIn } from '../today/dayRange'
 
@@ -8,6 +8,8 @@ export const STATUS: Record<DoseStatus, { Icon: typeof CheckIcon; label: string 
   missed: { Icon: CrossIcon, label: 'Missed' },
   pending: { Icon: CircleIcon, label: 'Pending' },
 }
+/** A dose worked out from the schedule for a day without dose rows yet (MT-189); never counted in reports. */
+export const PLANNED = { Icon: PlannedIcon, label: 'Planned' }
 export const LEGEND: DoseStatus[] = ['taken', 'skipped', 'missed', 'pending']
 
 export const dayOf = (iso: string, tz: string): string => todayIn(tz, new Date(iso).getTime())

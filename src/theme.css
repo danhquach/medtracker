@@ -736,6 +736,16 @@ button.quiet {
   color: var(--text-muted);
 }
 
+.dose-planned,
+.status-planned {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.last-dose {
+  color: var(--warning);
+}
+
 .status-icon {
   display: inline-flex;
   vertical-align: middle;

@@ -1,5 +1,5 @@
 import type { DoseStatus } from '../../lib/types'
-import { LEGEND, STATUS } from './status'
+import { LEGEND, PLANNED, STATUS } from './status'
 
 export default function StatusIcon({ status }: { status: DoseStatus }) {
   const { Icon, label } = STATUS[status]
@@ -10,7 +10,7 @@ export default function StatusIcon({ status }: { status: DoseStatus }) {
   )
 }
 
-export function Legend() {
+export function Legend({ planned = false }: { planned?: boolean }) {
   return (
     <ul className="legend" aria-label="Legend">
       {LEGEND.map((s) => {
@@ -24,6 +24,14 @@ export function Legend() {
           </li>
         )
       })}
+      {planned && (
+        <li>
+          <span aria-hidden="true" className="status-icon dose-planned">
+            <PLANNED.Icon />
+          </span>
+          {PLANNED.label}
+        </li>
+      )}
     </ul>
   )
 }
