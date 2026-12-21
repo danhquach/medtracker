@@ -83,6 +83,12 @@ describe('planRunOut', () => {
     expect(p.finalDate).toBe('2026-10-25')
   })
 
+  it('covers three 0.1 doses from 0.3 despite float error', () => {
+    const p = plan(med({ stock: 0.3, units_per_dose: 0.1 }), [sched()], [])
+    expect(p.planned.map((d) => d.date)).toEqual(['2026-10-21', '2026-10-22', '2026-10-23'])
+    expect(p.lastDate).toBe('2026-10-23')
+  })
+
   it('caps the walk at the horizon', () => {
     const p = plan(med({ stock: 5000 }), [sched()], [])
     expect(p.planned.at(-1)?.date).toBe(addDays(TODAY, HORIZON_DAYS))
@@ -100,7 +106,7 @@ describe('planRunOut', () => {
     expect(plan(med({ stock }), [s], [row('t', TODAY, 'taken'), tomorrowRow]).lastDate).toBe(addDays(TODAY, left))
   })
 
-  it('weekdays: last covered day is within a day of daysLeft', () => {
+  it('weekdays: last covered day matches daysLeft', () => {
     const s = sched({ kind: 'weekdays', weekdays: [1, 3, 5] })
     const left = Math.floor(daysLeft(4, 1, avgDosesPerDay(s))!) // 9
     const p = plan(med({ stock: 4 }), [s], [])
@@ -108,12 +114,13 @@ describe('planRunOut', () => {
     expect(p.lastDate).toBe(addDays(TODAY, left))
   })
 
-  it('interval: last covered day is within a day of daysLeft', () => {
+  it('interval: last covered day matches daysLeft', () => {
     const s = sched({ kind: 'interval', interval_days: 3, start_date: TODAY })
     const left = Math.floor(daysLeft(3, 1, avgDosesPerDay(s))!) // 9
     const p = plan(med({ stock: 3 }), [s], [])
     expect(p.planned.map((d) => d.date)).toEqual(['2026-10-22', '2026-10-25', '2026-10-28'])
-    expect(Math.abs(Date.parse(`${p.lastDate}T00:00:00Z`) - Date.parse(`${addDays(TODAY, left)}T00:00:00Z`))).toBeLessThanOrEqual(86400000)
+    expect(p.lastDate).toBe('2026-10-28')
+    expect(addDays(TODAY, left)).toBe('2026-10-28')
   })
 })
 

@@ -313,6 +313,9 @@ describe('History', () => {
       expect(await screen.findByRole('button', { name: /^Wed, Oct 21: 1 Planned$/ })).toBeTruthy()
       expect(screen.getByRole('button', { name: /^Fri, Oct 23: 1 Planned, last dose, refill needed$/ })).toBeTruthy()
       expect(screen.getByRole('button', { name: /^Sat, Oct 24: no doses$/ })).toBeTruthy()
+      // the run-out day carries a visible cue, not only the aria-label
+      expect(screen.getByRole('button', { name: /^Fri, Oct 23:/ }).querySelector('.month-day-last')?.textContent).toBe('Last')
+      expect(screen.getByRole('button', { name: /^Wed, Oct 21:/ }).querySelector('.month-day-last')).toBeNull()
       expect(screen.getByRole('button', { name: /^Mon, Oct 19: 1 Taken, 1 Missed$/ })).toBeTruthy() // real days unchanged
       fireEvent.click(screen.getByRole('button', { name: /^Fri, Oct 23:/ }))
       const day = screen.getByRole('region', { name: 'Fri, Oct 23' })
@@ -349,6 +352,19 @@ describe('History', () => {
       stocked(3, true)
       renderHistory()
       expect(await screen.findByRole('button', { name: /^Wed, Oct 21: no doses$/ })).toBeTruthy()
+    })
+
+    it('re-reads meds and upcoming doses after a dose is marked, so the plan follows the stock', async () => {
+      stocked(3)
+      api.setDoseStatus.mockResolvedValue(dose('d3', 'm1', '2026-10-17T13:00:00Z', 'taken'))
+      renderHistory('/history/m1')
+      const group = await screen.findByRole('group', { name: /Sat, Oct 17/ })
+      const meds = api.listMeds.mock.calls.length
+      const doses = api.listDoses.mock.calls.length
+      fireEvent.click(within(group).getByRole('button', { name: 'Taken' }))
+      await waitFor(() => expect(api.listMeds.mock.calls.length).toBe(meds + 1))
+      expect(api.listDoses.mock.calls.length).toBe(doses + 1)
+      expect(api.listDoses.mock.calls.at(-1)![1]).toBe('2026-10-21T04:00:00.000Z') // through the end of tomorrow
     })
 
     it('moves the run-out when stock changed since History was last open', async () => {

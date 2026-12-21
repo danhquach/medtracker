@@ -6,6 +6,9 @@ import { dayOf } from './status'
 /** How far ahead the calendar looks, matching nextDoseText. */
 export const HORIZON_DAYS = 366
 
+/** Fractional stock (0.1 mL doses) drifts in floating point: 0.3 - 0.1 - 0.1 - 0.1 is not exactly 0. */
+const EPS = 1e-9
+
 export interface PlannedDose {
   medId: string
   date: string // local 'YYYY-MM-DD'
@@ -63,7 +66,7 @@ export function planRunOut(
     .filter((d) => d.medication_id === med.id && d.status === 'pending' && [today, tomorrow].includes(dayOf(d.scheduled_for, tz)))
     .sort((a, b) => a.scheduled_for.localeCompare(b.scheduled_for))
   for (const row of pending) {
-    if (left < need) {
+    if (left + EPS < need) {
       exhausted = true
       break
     }
@@ -73,7 +76,7 @@ export function planRunOut(
   for (let i = 2; i <= HORIZON_DAYS && !exhausted; i++) {
     const date = addDays(today, i)
     for (const { time } of upcomingDoses([med], own, date)) {
-      if (left < need) {
+      if (left + EPS < need) {
         exhausted = true
         break
       }

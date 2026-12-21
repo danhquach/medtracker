@@ -89,6 +89,16 @@ export default function History() {
     [meds, schedules, ahead, today, tz],
   )
 
+  // Marking a dose Taken takes units out of the stock, so the plan's inputs are read again.
+  const refreshPlan = () =>
+    Promise.all([listMeds(), listDoses(localDayRange(today, tz).from, localDayRange(addDays(today, 1), tz).to)]).then(
+      ([m, a]) => {
+        setMeds(m)
+        setAhead(a)
+      },
+      () => {}, // best-effort: the plan catches up on the next visit
+    )
+
   const change = async (dose: DoseEvent, status: DoseStatus) => {
     setBusy(dose.id)
     setSaveError(null)
@@ -96,7 +106,10 @@ export default function History() {
       const row = await setDoseStatus(dose.id, status)
       setDoses((ds) => (row ? ds.map((d) => (d.id === row.id ? row : d)) : ds.filter((d) => d.id !== dose.id)))
       if (!row) setSaveError(STALE_DOSE)
-      else if (status !== 'pending') void closeDoseNotification(dose.id)
+      else {
+        if (status !== 'pending') void closeDoseNotification(dose.id)
+        await refreshPlan()
+      }
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : 'Could not save that change')
     } finally {

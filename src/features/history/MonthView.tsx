@@ -164,6 +164,7 @@ export default function MonthView({
                       >
                         <span>{Number(d.slice(8))}</span>
                         <span className="month-day-marks" aria-hidden="true">
+                          {lastDates.has(d) && <span className="month-day-last">Last</span>}
                           {counts.map((c) => {
                             const { Icon } = metaOf(c.status)
                             return (
