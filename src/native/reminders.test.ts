@@ -573,4 +573,13 @@ describe('switching to the live-site app', () => {
     await r.setRemindersEnabled(true)
     expect(doses.setDoseStatus).toHaveBeenCalledWith('d1', 'taken', new Date(NOW).toISOString())
   })
+  it('a tap with a malformed dose reference is not kept', async () => {
+    await r.startReminders()
+    for (const extra of [{ medId: 'm1', scheduledFor: 'not a date' }, { medId: 42, scheduledFor: DUE }, { medId: '', scheduledFor: DUE }]) {
+      h.act({ actionId: 'taken', notification: { id: 1, title: '', body: '', extra } })
+      await r.syncReminders()
+    }
+    expect(localStorage.getItem('medtracker-reminder-actions')).toBeNull()
+    expect(doses.setDoseStatus).not.toHaveBeenCalled()
+  })
 })
