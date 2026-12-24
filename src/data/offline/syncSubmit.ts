@@ -12,8 +12,8 @@ import { emit } from './syncStatus'
  */
 export async function submit<T>(op: Op, localResult: (c: Cache) => T, waitMs = 3000): Promise<T> {
   const { store } = await getStore()
-  await store.writeCache(applyLocal(await store.readCache(), op, Date.now()))
-  await store.enqueue(op)
+  await store.apply(op, (c) => applyLocal(c, op, Date.now()))
+  state.queued++ // a run that is about to end goes round again for it
   await emit()
   // A slow server doesn't hold up the screen: past waitMs the change stays queued and keeps syncing.
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -28,4 +28,13 @@ export async function submit<T>(op: Op, localResult: (c: Cache) => T, waitMs = 3
     throw r.error
   }
   return localResult(await store.readCache())
+}
+
+/** Call after changing server data without an op (e.g. a snooze): a load already under way is read again. */
+export async function serverChanged(): Promise<void> {
+  try {
+    await (await getStore()).store.bumpRev()
+  } catch {
+    // signed out: nothing is cached
+  }
 }

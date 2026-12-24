@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Medication, Profile } from '../../lib/types'
+import type { DoseEvent, Medication, Profile, Schedule } from '../../lib/types'
 import type { Op } from './ops'
 
 const rpc = vi.hoisted(() => vi.fn())
@@ -338,6 +338,102 @@ describe('sync engine', () => {
     const names = (await indexedDB.databases()).map((d) => d.name)
     expect(names).not.toContain('medtracker-offline-someone-else')
     expect(names).toContain(`medtracker-offline-${user.id}`)
+  })
+
+  // MT-200: loads and changes that overlap.
+  const cached = async () => {
+    const s = await store.openStore(user.id)
+    const c = await s.readCache()
+    s.close()
+    return c
+  }
+  const at = new Date().toISOString()
+  const dose = (status: string) => ({ id: 'd1', medication_id: 'm1', scheduled_for: at, status, snoozed_until: null }) as unknown as DoseEvent
+  const take: Op = { opId: 'take', at, kind: 'doseStatus', medId: 'm1', scheduledFor: at, status: 'taken' }
+  const seedDose = async () => {
+    const s = await store.openStore(user.id)
+    await s.writeCache({ ...(await s.readCache()), doses: [dose('pending')] })
+    s.close()
+    server.dose_events = [dose('pending')]
+  }
+  const loadDoses = (fetch: () => Promise<DoseEvent[]>) => sync.readThrough(fetch, (c) => c.doses, (c, doses) => ({ ...c, doses }))
+  const gate = <T,>() => {
+    let open!: (v: T) => void
+    return { wait: new Promise<T>((r) => (open = r)), open }
+  }
+
+  it('meds, schedules and doses loaded together are all saved', async () => {
+    const schedule = { id: 's1', medication_id: 'm1' } as Schedule
+    await Promise.all([
+      sync.readThrough(() => Promise.resolve([med(42)]), (c) => c.meds, (c, meds) => ({ ...c, meds })),
+      sync.readThrough(() => Promise.resolve([schedule]), (c) => c.schedules, (c, schedules) => ({ ...c, schedules })),
+      loadDoses(() => Promise.resolve([dose('pending')])),
+    ])
+    const c = await cached()
+    expect([stockOf(c), c.schedules.length, c.doses.length]).toEqual([42, 1, 1])
+  })
+
+  it('two refills made together offline both count', async () => {
+    rpc.mockImplementation(offline)
+    await Promise.all([sync.submit(addStock(1, 5), stockOf), sync.submit(addStock(2, 7), stockOf)])
+    expect(stockOf(await cached())).toBe(22)
+    expect(await sync.pendingCount()).toBe(2)
+  })
+
+  it.each(['online', 'offline'])('a slow load never undoes a dose marked Taken meanwhile (%s)', async (net) => {
+    await seedDose()
+    rpc.mockImplementation(net === 'offline' ? offline : () => ((server.dose_events = [dose('taken')]), ok(dose('taken'))))
+    const slow = gate<DoseEvent[]>()
+    const fetch = vi.fn(() => Promise.resolve(server.dose_events as DoseEvent[])).mockImplementationOnce(() => slow.wait)
+    const loading = loadDoses(fetch)
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled())
+    await sync.submit(take, () => null)
+    slow.open([dose('pending')])
+    expect((await loading)[0].status).toBe('taken')
+    expect((await cached()).doses[0].status).toBe('taken')
+  })
+
+  it('a change made while an earlier one is refreshing stays visible and is sent by the same run', async () => {
+    await seedDose()
+    const refreshing = gate<void>()
+    rpc.mockImplementation((name: string) => {
+      if (name === 'set_dose_status_at') server.dose_events = [dose('taken')]
+      return ok(name === 'set_dose_status_at' ? dose('taken') : 1)
+    })
+    const before = server.dose_events
+    select.mockImplementationOnce(() => refreshing.wait.then(() => ({ data: server.medications, error: null })))
+    select.mockImplementationOnce(() => ok([])).mockImplementationOnce(() => ok(profile)).mockImplementationOnce(() => ok(before))
+    const first = sync.submit(addStock(1), stockOf)
+    await vi.waitFor(() => expect(select).toHaveBeenCalledTimes(4))
+    const second = sync.submit(take, (c) => c.doses[0].status)
+    await vi.waitFor(async () => expect((await outbox()).length).toBe(1))
+    refreshing.open()
+    expect(await second).toBe('taken')
+    await first
+    expect(rpc.mock.calls.map((c) => c[0])).toEqual(['add_stock', 'set_dose_status_at'])
+    expect(await outbox()).toEqual([])
+    expect((await cached()).doses[0].status).toBe('taken')
+  })
+
+  it('a refresh keeps the effect of a change that is still waiting', async () => {
+    rpc.mockImplementation(offline)
+    for (const n of [1, 2]) await sync.submit(addStock(n, 5), stockOf)
+    rpc.mockReset()
+    server.medications = [med(15)] // the server has only the first refill
+    rpc.mockImplementationOnce(() => ok(15)).mockImplementation(() => Promise.resolve({ data: null, error: { code: '', message: 'busy' }, status: 503 }))
+    await sync.flush()
+    expect(stockOf(await cached())).toBe(20)
+    expect(await sync.pendingCount()).toBe(1)
+  })
+
+  it('a slow load started before a direct change (snooze) is read again', async () => {
+    const slow = gate<DoseEvent[]>()
+    const fetch = vi.fn(() => Promise.resolve([dose('missed')])).mockImplementationOnce(() => slow.wait)
+    const loading = loadDoses(fetch)
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled())
+    await sync.serverChanged()
+    slow.open([dose('pending')])
+    expect((await loading)[0].status).toBe('missed')
   })
 
   it('deleteMed op goes through a table delete', async () => {
