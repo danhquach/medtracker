@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getProfile } from '../../data/profile'
+import { useDataVersion } from '../../data/useDataVersion'
 import type { Profile } from '../../lib/types'
 import { errorText } from '../../lib/errorText'
 
@@ -7,6 +8,7 @@ export function useProfileState(): { profile: Profile | null; error: string | nu
   const [profile, setProfile] = useState<Profile | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const version = useDataVersion()
   useEffect(() => {
     let alive = true
     getProfile().then(
@@ -23,7 +25,7 @@ export function useProfileState(): { profile: Profile | null; error: string | nu
     return () => {
       alive = false
     }
-  }, [attempt])
+  }, [attempt, version])
   const retry = useCallback(() => {
     setError(null)
     setAttempt((n) => n + 1)

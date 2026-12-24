@@ -40,7 +40,7 @@ vi.mock('../data/meds', () => ({ listMeds: vi.fn(), listSchedules: vi.fn() }))
 vi.mock('../data/profile', () => ({ getProfile: vi.fn() }))
 // fresh: the doses read came from the server; false: the cache answered (offline, or a flush pending).
 const net = vi.hoisted(() => ({ fresh: true }))
-vi.mock('../data/offline/sync', () => ({ subscribe: vi.fn(), fromServer: () => net.fresh }))
+vi.mock('../data/offline/sync', () => ({ subscribe: vi.fn(), fromServer: (v: object) => net.fresh || 'fresh' in v }))
 vi.mock('../data/doses', () => ({ listDoses: vi.fn(), setDoseStatus: vi.fn(), snoozeDose: vi.fn(), SNOOZE_MINUTES: [5, 10, 15, 30, 60] }))
 vi.mock('../lib/supabase', () => ({ supabase: { functions: { invoke: h.invoke } } }))
 
@@ -506,6 +506,18 @@ describe('a tap the phone already sent to the server (MT-176)', () => {
     await r.syncReminders()
     expect(JSON.parse(localStorage.getItem(ACTIONS)!)).toHaveLength(1)
     expect(r.withKeptTaps([row()])[0]).toMatchObject({ status: 'taken' })
+  })
+
+  it('a slow server: plans from saved data at once, and drops a sent Taken when it answers (MT-199)', async () => {
+    net.fresh = false
+    let answer!: (rows: DoseEvent[]) => void
+    const late = new Promise<DoseEvent[]>((res) => (answer = res))
+    vi.mocked(doses.listDoses).mockImplementation((_f, _t, opts) => (opts?.wait ? late : Promise.resolve([row()])))
+    await open([sentTap('taken', tappedAt)])
+    expect(h.ln.schedule).toHaveBeenCalled()
+    expect(JSON.parse(localStorage.getItem(ACTIONS)!)).toHaveLength(1)
+    answer(Object.assign([row({ status: 'taken' })], { fresh: true }))
+    await vi.waitFor(() => expect(localStorage.getItem(ACTIONS)).toBeNull())
   })
 
   it('with fresh server data, a sent Taken is dropped: the server has it', async () => {

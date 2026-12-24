@@ -3,7 +3,7 @@ import type { Cache, Store } from './store'
 import { classify } from './syncErrors'
 import { flush } from './syncFlush'
 import { getStore, isOffline, state, stillSignedIn } from './syncState'
-import { emit } from './syncStatus'
+import { dataChanged, emit } from './syncStatus'
 
 // What the server itself answered (not the cache), so a caller can tell fresh data from a fallback.
 const served = new WeakSet<object>()
@@ -11,12 +11,23 @@ const served = new WeakSet<object>()
 export const fromServer = (v: object): boolean => served.has(v)
 
 const MAX_ATTEMPTS = 3
+const SERVER_WAIT_MS = 1000
 
-/** Network-first read; the cache answers while changes are queued or the network is down. */
+/** The server isn't answering: until it does, reads give the saved data at once. */
+export const markSlow = (): void => void (state.slow = true)
+
+/** wait: hold out for the server's own answer (or its failure) instead of the saved data after a second. */
+export type ReadOptions = { wait?: boolean }
+
+/**
+ * Network-first read; the cache answers while changes are queued, the network is down, or the server
+ * takes over a second. In that last case the load goes on, and screens are told if it changes anything.
+ */
 export async function readThrough<T>(
   fetch: () => Promise<T>,
   fromCache: (c: Cache) => T,
   intoCache: (c: Cache, v: T) => Cache,
+  opts: ReadOptions = {},
 ): Promise<T> {
   let store: Store
   let userId: string
@@ -32,6 +43,36 @@ export async function readThrough<T>(
       return fromCache(cache)
     }
   }
+  const saved = (await store.readCache()).profile !== null
+  const live = load(store, userId, fetch, fromCache, intoCache)
+  if (!saved || opts.wait) return live // nothing to show instead, or not wanted
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = Symbol('late')
+  const first = await Promise.race([live, new Promise<typeof late>((r) => (timer = setTimeout(() => r(late), state.slow ? 0 : SERVER_WAIT_MS)))])
+  clearTimeout(timer)
+  if (first !== late) return first
+  state.slow = true
+  const shown = fromCache(await store.readCache())
+  void live
+    .then(async () => {
+      if (!(await stillSignedIn(userId))) return
+      if (JSON.stringify(fromCache(await store.readCache())) !== JSON.stringify(shown)) await dataChanged()
+    })
+    .catch((e: unknown) => {
+      // The screens already moved on with the saved data, so the status line says it may be old.
+      console.error('background load failed', e)
+      return emit(classify(e) === 'auth' ? { needsSignIn: true } : { outdated: true })
+    })
+  return shown
+}
+
+async function load<T>(
+  store: Store,
+  userId: string,
+  fetch: () => Promise<T>,
+  fromCache: (c: Cache) => T,
+  intoCache: (c: Cache, v: T) => Cache,
+): Promise<T> {
   const waiting = async () => (await store.list()).some((i) => i.state === 'pending')
   try {
     for (let attempt = 1; ; attempt++) {
@@ -41,10 +82,11 @@ export async function readThrough<T>(
         if (await waiting()) return fromCache(await store.readCache())
       }
       const v = await fetch()
+      state.slow = false
       if (!(await stillSignedIn(userId))) return v // never cache one user's rows under another
       if (await store.updateCacheIf(rev, (c) => intoCache(c, v))) {
         if (typeof v === 'object' && v !== null) served.add(v)
-        if (!state.status.online) await emit({ online: true })
+        if (!state.status.online || state.status.outdated) await emit({ online: true, outdated: false })
         return v
       }
       // Something changed while this loaded, so `v` may be from before it: read again.
@@ -60,6 +102,9 @@ export async function readThrough<T>(
     return fromCache(cache)
   }
 }
+
+/** True when this device holds a copy of the signed-in user's data to show without the server. */
+export const hasSavedData = async (): Promise<boolean> => !!(await snapshot())?.profile
 
 /** The cached data for the signed-in user, or null when signed out. */
 export async function snapshot(): Promise<Cache | null> {

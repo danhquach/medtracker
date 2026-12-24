@@ -1,7 +1,7 @@
 import { currentUserId, supabase } from '../lib/supabase'
 import type { Profile } from '../lib/types'
 import { opMeta } from './offline/ops'
-import { readThrough, submit } from './offline/sync'
+import { readThrough, type ReadOptions, submit } from './offline/sync'
 
 export const DEFAULT_TIME_ZONE = 'America/Toronto'
 
@@ -9,7 +9,7 @@ async function selectProfile(id: string) {
   return supabase.from('profiles').select('*').eq('user_id', id).single()
 }
 
-export async function getProfile(): Promise<Profile> {
+export async function getProfile(opts?: ReadOptions): Promise<Profile> {
   return readThrough(
     async () => {
       const { data, error } = await selectProfile(await currentUserId())
@@ -21,6 +21,7 @@ export async function getProfile(): Promise<Profile> {
       return c.profile
     },
     (c, profile) => ({ ...c, profile }),
+    opts,
   )
 }
 
@@ -50,7 +51,7 @@ export async function markPasswordSet(): Promise<void> {
  * no other device overrides it). Unknown (a profile cached before 0013) counts as chosen.
  */
 export async function detectTimeZone(): Promise<void> {
-  const profile = await getProfile()
+  const profile = await getProfile({ wait: true }) // saved data may miss a zone chosen on another device
   if (profile.time_zone_chosen !== false) return
   const browser = Intl.DateTimeFormat().resolvedOptions().timeZone
   if (browser) await updateProfile({ time_zone: browser })

@@ -436,6 +436,71 @@ describe('sync engine', () => {
     expect((await loading)[0].status).toBe('missed')
   })
 
+  // MT-199: the server holds requests without answering.
+  describe('a server that does not answer', () => {
+    const meds = (fetch: () => Promise<Medication[]>) => sync.readThrough(fetch, (c) => c.meds, (c, v) => ({ ...c, meds: v }))
+    const versions = () => {
+      const seen: number[] = []
+      sync.subscribe((s) => seen.push(s.dataVersion))
+      return seen
+    }
+
+    it('gives the saved data after a second, then at once, and announces what a late answer changed', async () => {
+      const answer = gate<Medication[]>()
+      const seen = versions()
+      const t0 = Date.now()
+      expect(stockOf({ meds: await meds(() => answer.wait) })).toBe(10)
+      const t1 = Date.now()
+      expect(t1 - t0).toBeLessThan(1500)
+      await meds(() => answer.wait)
+      expect(Date.now() - t1).toBeLessThan(300)
+      expect(seen.at(-1)).toBe(0)
+      answer.open([med(42)])
+      await vi.waitFor(() => expect(seen.at(-1)).toBeGreaterThan(0))
+      expect(stockOf(await cached())).toBe(42)
+    })
+
+    it('a late answer that changes nothing announces nothing, so screens never reload in a loop', async () => {
+      sync.markSlow()
+      const seen = versions()
+      const answer = gate<Medication[]>()
+      await meds(() => answer.wait)
+      answer.open([med(10)])
+      await new Promise((r) => setTimeout(r, 50))
+      expect(seen.at(-1)).toBe(0)
+    })
+
+    it('waits for the server when nothing is saved yet', async () => {
+      const s = await store.openStore(user.id)
+      await s.clear()
+      s.close()
+      sync.markSlow()
+      expect(stockOf({ meds: await meds(() => new Promise((r) => setTimeout(() => r([med(42)]), 50))) })).toBe(42)
+      expect(await sync.hasSavedData()).toBe(false)
+    })
+
+    it('wait holds out for the server, for reads whose answer is not kept', async () => {
+      sync.markSlow()
+      const late = () => new Promise<string>((r) => setTimeout(() => r('server'), 50))
+      expect(await sync.readThrough(late, () => 'saved', (c) => c, { wait: true })).toBe('server')
+    })
+
+    it('says the data may be old when a late answer is an error, until a load works', async () => {
+      sync.markSlow()
+      await meds(() => new Promise((_, no) => setTimeout(() => no({ message: 'busy', code: '57014' }), 20)))
+      await vi.waitFor(() => expect(sync.getStatus().outdated).toBe(true))
+      expect(sync.getStatus().online).toBe(true)
+      await meds(() => Promise.resolve([med(10)]))
+      await vi.waitFor(() => expect(sync.getStatus().outdated).toBe(false))
+    })
+
+    it('a queued change that hangs does not hold up the screens', async () => {
+      rpc.mockImplementation(() => new Promise(() => {}))
+      await sync.submit(addStock(1, 5), stockOf, 20)
+      expect(stockOf({ meds: await meds(() => Promise.resolve([med(99)])) })).toBe(15)
+    })
+  })
+
   it('deleteMed op goes through a table delete', async () => {
     del.mockImplementation(() => Promise.resolve({ error: null }))
     await sync.submit({ opId: 'x', at: new Date().toISOString(), kind: 'deleteMed', medId: 'm1' }, () => undefined)

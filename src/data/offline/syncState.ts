@@ -2,7 +2,7 @@
 import { currentUserId } from '../../lib/supabase'
 import { openStore, type OutboxItem, type Store } from './store'
 
-export type SyncStatus = { online: boolean; syncing: boolean; pending: number; failed: OutboxItem[]; needsSignIn: boolean }
+export type SyncStatus = { online: boolean; syncing: boolean; pending: number; failed: OutboxItem[]; needsSignIn: boolean; dataVersion: number; outdated: boolean }
 
 export const state: {
   current: { userId: string; store: Promise<Store> } | null
@@ -12,14 +12,18 @@ export const state: {
   running: Promise<void> | null
   resetting: boolean
   queued: number // ops submitted by this tab so far
+  slow: boolean // the server isn't answering: reads use the saved data at once and update later
+  dataVersion: number
 } = {
   current: null,
-  status: { online: typeof navigator === 'undefined' || navigator.onLine, syncing: false, pending: 0, failed: [], needsSignIn: false },
+  status: { online: typeof navigator === 'undefined' || navigator.onLine, syncing: false, pending: 0, failed: [], needsSignIn: false, dataVersion: 0, outdated: false },
   listeners: new Set(),
   results: new Map(),
   running: null,
   resetting: false,
   queued: 0,
+  slow: false,
+  dataVersion: 0,
 }
 
 export async function getStore(): Promise<{ userId: string; store: Store }> {

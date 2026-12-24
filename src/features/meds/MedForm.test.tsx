@@ -185,6 +185,16 @@ describe('MedForm', () => {
     expect(screen.queryByRole('group', { name: 'Manage medication' })).toBeNull()
   })
 
+  it('a stock count reloaded while the form is open is not overwritten (MT-199)', async () => {
+    const m = { id: 'm1', name: 'A', form: 'tablet', units_per_dose: 1, stock: 30, refill_threshold_days: 7, notify: true } as Medication
+    const form = (med: Medication) => <MedForm med={med} meds={[med]} remoteSuggestions today="2026-10-19" onSave={onSave} onCancel={onCancel} />
+    const view = render(form(m))
+    view.rerender(form({ ...m, stock: 28 }))
+    submit()
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect(onSave.mock.calls[0][0]).not.toHaveProperty('stock')
+  })
+
   it('a new med has the DIN/NPN row above the name search; editing does not (MT-103)', () => {
     const view = renderForm()
     const din = screen.getByLabelText('DIN or NPN (on the label)')

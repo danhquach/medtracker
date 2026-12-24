@@ -13,7 +13,7 @@ vi.hoisted(() => {
     value: { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) },
   })
 })
-import { currentUserId, sessionUser } from './supabase'
+import { currentUserId, serverFetch, sessionUser } from './supabase'
 
 const stored = { access_token: 'a', refresh_token: 'r', expires_at: 1, user: { id: 'u1', is_anonymous: false } }
 
@@ -45,10 +45,31 @@ describe('sessionUser', () => {
     vi.useFakeTimers()
     try {
       mem.set('sb-test-auth-token', JSON.stringify(stored))
-      getSession.mockReturnValue(new Promise(() => {})) // supabase-js backs off for ~25 s offline
+      let settle!: (v: unknown) => void
+      getSession.mockReturnValue(new Promise((r) => (settle = r))) // supabase-js backs off for ~25 s offline
       const user = sessionUser()
-      await vi.advanceTimersByTimeAsync(1500)
+      await vi.advanceTimersByTimeAsync(1000)
       expect((await user)?.id).toBe('u1')
+      settle({ data: { session: null }, error: null })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('only the first check waits on a stuck refresh (MT-199)', async () => {
+    vi.useFakeTimers()
+    try {
+      mem.set('sb-test-auth-token', JSON.stringify(stored))
+      let settle!: (v: unknown) => void
+      getSession.mockReturnValue(new Promise((r) => (settle = r)))
+      const first = sessionUser()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect((await first)?.id).toBe('u1')
+      expect((await sessionUser())?.id).toBe('u1') // no timer advanced
+      settle({ data: { session: { user: { id: 'u1' } } }, error: null })
+      await vi.advanceTimersByTimeAsync(0)
+      getSession.mockResolvedValue({ data: { session: { user: { id: 'u2' } } }, error: null })
+      expect((await sessionUser())?.id).toBe('u2')
     } finally {
       vi.useRealTimers()
     }
@@ -58,5 +79,40 @@ describe('sessionUser', () => {
     getSession.mockResolvedValue({ data: { session: null }, error: new AuthRetryableFetchError('Failed to fetch', 0) })
     expect(await sessionUser()).toBeNull()
     await expect(currentUserId()).rejects.toThrow('Not signed in')
+  })
+})
+
+describe('serverFetch', () => {
+  const url = 'https://x.example/rest/v1/medications'
+  const as = (token: unknown) => ({ headers: { Authorization: `Bearer ${token}` } })
+
+  it('gives up after 20 s without an answer', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('fetch', (_u: string, init: RequestInit) => new Promise((_r, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason))))
+    try {
+      const failed = serverFetch(url, as('t')).catch((e: unknown) => e)
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(await failed).toMatchObject({ name: 'AbortError' })
+    } finally {
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+  })
+
+  it('never asks for data as nobody while a user is signed in', async () => {
+    const net = vi.fn(() => Promise.resolve(new Response('[]')))
+    vi.stubGlobal('fetch', net)
+    const anon = as(import.meta.env.VITE_SUPABASE_ANON_KEY)
+    try {
+      mem.set('sb-test-auth-token', JSON.stringify(stored))
+      await expect(serverFetch(url, anon)).rejects.toThrow('Failed to fetch')
+      expect(net).not.toHaveBeenCalled()
+      await serverFetch(url, as('user-token'))
+      mem.clear()
+      await serverFetch(url, anon)
+      expect(net).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

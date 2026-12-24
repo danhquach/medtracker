@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useParams } from 'react-router-dom'
 import { Empty, Loading } from '../../components/states'
 import { listDoses, setDoseStatus, STALE_DOSE } from '../../data/doses'
 import { listMeds, listSchedules } from '../../data/meds'
 import { DEFAULT_TIME_ZONE } from '../../data/profile'
+import { useDataVersion } from '../../data/useDataVersion'
 import type { DoseEvent, DoseStatus, Medication, Schedule } from '../../lib/types'
 import LoadError from '../auth/LoadError'
 import { useProfileState } from '../auth/useProfile'
@@ -53,10 +54,14 @@ export default function History() {
   const { medId: selected } = useParams()
 
   const hasProfile = !!profile
+  const version = useDataVersion()
+  const changes = useRef(0)
+  const [reload, setReload] = useState(0)
   const today = todayIn(tz)
   useEffect(() => {
     if (!hasProfile) return
     let alive = true
+    const before = changes.current
     Promise.all([
       listMeds(),
       listSchedules(),
@@ -65,10 +70,12 @@ export default function History() {
     ]).then(
       ([m, s, d, a]) => {
         if (!alive) return
+        if (before !== changes.current) return setReload((n) => n + 1) // may be from before a dose was marked: read again
         setMeds(m)
         setSchedules(s)
         setAhead(a)
         setDoses(d)
+        setError(null)
         setLoaded(true)
       },
       (e: unknown) => {
@@ -80,7 +87,7 @@ export default function History() {
     return () => {
       alive = false
     }
-  }, [hasProfile, tz, today])
+  }, [hasProfile, tz, today, version, reload])
 
   // Active meds first; paused ones keep their past doses, marked as paused.
   const ordered = useMemo(() => [...meds].sort((a, b) => Number(a.paused) - Number(b.paused)), [meds])
@@ -101,6 +108,7 @@ export default function History() {
     )
 
   const change = async (dose: DoseEvent, status: DoseStatus) => {
+    changes.current++
     setBusy(dose.id)
     setSaveError(null)
     try {

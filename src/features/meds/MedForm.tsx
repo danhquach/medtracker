@@ -40,6 +40,7 @@ export default function MedForm({
   const [notes, setNotes] = useState(med?.notes ?? '')
   const [units, setUnits] = useState((med?.units_per_dose ?? 1).toString())
   const [stock, setStock] = useState(med?.stock?.toString() ?? '')
+  const [openedStock] = useState(stock) // `med` can be reloaded while the form is open
   const [threshold, setThreshold] = useState((med?.refill_threshold_days ?? 7).toString())
   const [notify, setNotify] = useState(med?.notify ?? true)
   const [drafts, setDrafts] = useState<ScheduleDraft[]>(schedules && schedules.length > 0 ? schedules.map(draftOf) : [newSchedule()])
@@ -116,7 +117,7 @@ export default function MedForm({
     setSaving(true)
     // Untouched stock on edit is left out, so a refill or dose taken while the form was open isn't overwritten.
     const { stock: newStock, ...input } = toMedInput(draft)
-    const stockChanged = !med || stock !== (med.stock?.toString() ?? '')
+    const stockChanged = !med || stock !== openedStock
     try {
       await onSave(
         { ...input, ...(stockChanged ? { stock: newStock } : {}), ...(med ? { id: med.id } : {}) },

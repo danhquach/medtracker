@@ -1,7 +1,7 @@
 import { supabase } from '../lib/supabase'
 import type { DoseEvent, DoseStatus } from '../lib/types'
 import { opMeta, sameTime } from './offline/ops'
-import { readThrough, serverChanged, snapshot, STALE_DOSE_CODE, submit } from './offline/sync'
+import { readThrough, type ReadOptions, serverChanged, snapshot, STALE_DOSE_CODE, submit } from './offline/sync'
 
 const inRange = (d: DoseEvent, from: string, to: string) => {
   const t = Date.parse(d.scheduled_for)
@@ -9,7 +9,7 @@ const inRange = (d: DoseEvent, from: string, to: string) => {
 }
 
 /** Rows with scheduled_for in [from, to). Offline: the cached rows in that range. */
-export async function listDoses(from: string, to: string): Promise<DoseEvent[]> {
+export async function listDoses(from: string, to: string, opts?: ReadOptions): Promise<DoseEvent[]> {
   return readThrough(
     async () => {
       const { data, error } = await supabase
@@ -26,6 +26,7 @@ export async function listDoses(from: string, to: string): Promise<DoseEvent[]> 
       ...c,
       doses: [...c.doses.filter((d) => !inRange(d, from, to)), ...rows].sort((a, b) => a.scheduled_for.localeCompare(b.scheduled_for)),
     }),
+    opts,
   )
 }
 
@@ -39,6 +40,7 @@ export async function firstDoseAt(): Promise<string | null> {
     },
     (c) => c.doses.reduce<string | null>((min, d) => (min === null || d.scheduled_for < min ? d.scheduled_for : min), null),
     (c) => c,
+    { wait: true }, // the answer isn't kept, so nothing could bring it in later
   )
 }
 
