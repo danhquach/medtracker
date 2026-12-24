@@ -11,6 +11,7 @@ export const state: {
   results: Map<string, { ok: true } | { ok: false; error: unknown }>
   running: Promise<void> | null
   resetting: boolean
+  queued: number // ops submitted by this tab so far
 } = {
   current: null,
   status: { online: typeof navigator === 'undefined' || navigator.onLine, syncing: false, pending: 0, failed: [], needsSignIn: false },
@@ -18,6 +19,7 @@ export const state: {
   results: new Map(),
   running: null,
   resetting: false,
+  queued: 0,
 }
 
 export async function getStore(): Promise<{ userId: string; store: Store }> {

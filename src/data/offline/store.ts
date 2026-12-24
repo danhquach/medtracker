@@ -8,6 +8,15 @@ export type OutboxItem = { seq: number; op: Op; state: 'pending' | 'failed'; err
 export interface Store {
   readCache(): Promise<Cache>
   writeCache(c: Cache): Promise<void>
+  /** Read-change-write in one transaction, so overlapping writers never lose each other's part. */
+  updateCache(change: (c: Cache, pending: Op[]) => Cache): Promise<void>
+  /** As updateCache, but does nothing and returns false if a change was made since `rev` was read. */
+  updateCacheIf(rev: number, change: (c: Cache) => Cache): Promise<boolean>
+  /** Applies `op` to the cache and queues it, both or neither. */
+  apply(op: Op, change: (c: Cache) => Cache): Promise<void>
+  /** Counts the changes made on this device (in any tab). */
+  rev(): Promise<number>
+  bumpRev(): Promise<void>
   enqueue(op: Op): Promise<number>
   list(): Promise<OutboxItem[]>
   update(item: OutboxItem): Promise<void>
@@ -41,8 +50,51 @@ export async function openStore(userId: string, onClosed?: () => void): Promise<
     onClosed?.()
   }
   const tx = (name: 'cache' | 'outbox', mode: IDBTransactionMode = 'readonly') => db.transaction(name, mode).objectStore(name)
+  // One transaction: the browser runs these one after another, across tabs too. Resolves once saved.
+  async function atomic<T>(work: (cache: IDBObjectStore, outbox: IDBObjectStore) => Promise<T>): Promise<T> {
+    const t = db.transaction(['cache', 'outbox'], 'readwrite')
+    const saved = new Promise<void>((resolve, reject) => {
+      t.oncomplete = () => resolve()
+      t.onabort = () => reject(t.error ?? new Error('Could not save on this device'))
+    })
+    saved.catch(() => {}) // reported below
+    try {
+      const v = await work(t.objectStore('cache'), t.objectStore('outbox'))
+      await saved
+      return v
+    } catch (e) {
+      try {
+        t.abort()
+      } catch {
+        // already over
+      }
+      throw e
+    }
+  }
+  const cacheIn = async (s: IDBObjectStore) => ((await req(s.get('snapshot'))) as Cache | undefined) ?? emptyCache()
+  const revIn = async (s: IDBObjectStore) => ((await req(s.get('rev'))) as number | undefined) ?? 0
+  const bump = async (s: IDBObjectStore) => void (await req(s.put((await revIn(s)) + 1, 'rev')))
   return {
-    readCache: async () => ((await req(tx('cache').get('snapshot'))) as Cache | undefined) ?? emptyCache(),
+    updateCache: (change) =>
+      atomic(async (cache, outbox) => {
+        const pending = ((await req(outbox.getAll())) as OutboxItem[]).filter((i) => i.state === 'pending').map((i) => i.op)
+        await req(cache.put(change(await cacheIn(cache), pending), 'snapshot'))
+      }),
+    updateCacheIf: (rev, change) =>
+      atomic(async (cache) => {
+        if ((await revIn(cache)) !== rev) return false
+        await req(cache.put(change(await cacheIn(cache)), 'snapshot'))
+        return true
+      }),
+    apply: (op, change) =>
+      atomic(async (cache, outbox) => {
+        await req(cache.put(change(await cacheIn(cache)), 'snapshot'))
+        await bump(cache)
+        await req(outbox.add({ op, state: 'pending', tries: 0 }))
+      }),
+    rev: () => revIn(tx('cache')),
+    bumpRev: () => atomic((cache) => bump(cache)),
+    readCache: () => cacheIn(tx('cache')),
     writeCache: async (c) => void (await req(tx('cache', 'readwrite').put(c, 'snapshot'))),
     enqueue: async (op) => (await req(tx('outbox', 'readwrite').add({ op, state: 'pending', tries: 0 }))) as number,
     list: async () => (await req(tx('outbox').getAll())) as OutboxItem[],

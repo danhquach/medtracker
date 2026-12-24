@@ -1,7 +1,7 @@
 import { supabase } from '../lib/supabase'
 import type { DoseEvent, DoseStatus } from '../lib/types'
 import { opMeta, sameTime } from './offline/ops'
-import { readThrough, snapshot, STALE_DOSE_CODE, submit } from './offline/sync'
+import { readThrough, serverChanged, snapshot, STALE_DOSE_CODE, submit } from './offline/sync'
 
 const inRange = (d: DoseEvent, from: string, to: string) => {
   const t = Date.parse(d.scheduled_for)
@@ -57,6 +57,7 @@ export async function setDoseStatus(id: string, status: DoseStatus, at?: string)
   if (!dose) {
     const { data, error } = await supabase.rpc('set_dose_status', { p_dose: id, p_status: status, ...(at && { p_acted_at: at }) })
     if (error) throw error
+    await serverChanged()
     return rowOrNull(data as DoseEvent | null)
   }
   if (status === 'missed') throw new Error('invalid target status: missed')
@@ -77,6 +78,7 @@ export const SNOOZE_MINUTES = [5, 10, 15, 30, 60] as const
 export async function snoozeDose(id: string, minutes: (typeof SNOOZE_MINUTES)[number]): Promise<DoseEvent | null> {
   const { data, error } = await supabase.rpc('snooze_dose', { p_dose: id, p_minutes: minutes })
   if (error) throw error
+  await serverChanged()
   return rowOrNull(data as DoseEvent | null)
 }
 

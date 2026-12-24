@@ -10,6 +10,8 @@ const served = new WeakSet<object>()
 /** True when `v`, as returned by readThrough, came from the server just now rather than the cache. */
 export const fromServer = (v: object): boolean => served.has(v)
 
+const MAX_ATTEMPTS = 3
+
 /** Network-first read; the cache answers while changes are queued or the network is down. */
 export async function readThrough<T>(
   fetch: () => Promise<T>,
@@ -30,17 +32,27 @@ export async function readThrough<T>(
       return fromCache(cache)
     }
   }
-  if (state.status.pending > 0 || (await store.list()).some((i) => i.state === 'pending')) {
-    await flush()
-    if ((await store.list()).some((i) => i.state === 'pending')) return fromCache(await store.readCache())
-  }
+  const waiting = async () => (await store.list()).some((i) => i.state === 'pending')
   try {
-    const v = await fetch()
-    if (!(await stillSignedIn(userId))) return v // never cache one user's rows under another
-    await store.writeCache(intoCache(await store.readCache(), v))
-    if (typeof v === 'object' && v !== null) served.add(v)
-    if (!state.status.online) await emit({ online: true })
-    return v
+    for (let attempt = 1; ; attempt++) {
+      const rev = await store.rev() // before the look at the outbox: a change from here on is noticed below
+      if (await waiting()) {
+        await flush()
+        if (await waiting()) return fromCache(await store.readCache())
+      }
+      const v = await fetch()
+      if (!(await stillSignedIn(userId))) return v // never cache one user's rows under another
+      if (await store.updateCacheIf(rev, (c) => intoCache(c, v))) {
+        if (typeof v === 'object' && v !== null) served.add(v)
+        if (!state.status.online) await emit({ online: true })
+        return v
+      }
+      // Something changed while this loaded, so `v` may be from before it: read again.
+      if (attempt === MAX_ATTEMPTS) {
+        const cache = await store.readCache()
+        return cache.profile === null ? v : fromCache(cache)
+      }
+    }
   } catch (e) {
     const cache = await store.readCache()
     if (classify(e) !== 'network' || cache.profile === null) throw e
