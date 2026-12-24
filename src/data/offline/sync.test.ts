@@ -72,6 +72,26 @@ describe('sync engine', () => {
     expect((await outbox()).map((i) => [i.op.opId, i.state])).toEqual([['op1', 'pending']])
   })
 
+  // MT-198: the shape supabase-js gives a request Safari could not send.
+  const safari = () => Promise.resolve({ data: null, error: { message: 'TypeError: Load failed', details: '', hint: '', code: '' }, status: 0 })
+
+  it('submit keeps the op pending when Safari loses the connection', async () => {
+    rpc.mockImplementation(safari)
+    expect(await sync.submit(addStock(1, 5), stockOf)).toBe(15)
+    expect((await outbox()).map((i) => [i.op.opId, i.state])).toEqual([['op1', 'pending']])
+    expect(sync.getStatus().online).toBe(false)
+    rpc.mockReset()
+    rpc.mockImplementation(() => ok(1))
+    await sync.flush()
+    expect(await outbox()).toEqual([])
+  })
+
+  it('readThrough falls back to cache when Safari loses the connection', async () => {
+    const fetch = () => safari().then(({ error }) => Promise.reject(error))
+    const meds = await sync.readThrough<Medication[]>(fetch, (c) => c.meds, (c, v) => ({ ...c, meds: v }))
+    expect(stockOf({ meds })).toBe(10)
+  })
+
   it('flush sends ops in order', async () => {
     rpc.mockImplementation(offline)
     for (const n of [1, 2, 3]) await sync.submit(addStock(n), stockOf)

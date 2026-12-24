@@ -3,7 +3,7 @@ import { supabase } from '../../lib/supabase'
 import { Button } from '../../components/Button'
 import { signOut } from '../auth/auth'
 import DeleteDialog from './DeleteDialog'
-import { msg } from './msg'
+import { errorText } from '../../lib/errorText'
 
 export default function DangerZone({ onError }: { onError: (error: string | null) => void }) {
   const [deleting, setDeleting] = useState(false)
@@ -22,7 +22,7 @@ export default function DangerZone({ onError }: { onError: (error: string | null
         await supabase.auth.signOut({ scope: 'local' })
       }
     } catch (e) {
-      onError(msg(e, 'Could not delete the profile'))
+      onError(errorText(e, 'Could not delete the profile'))
       setBusy(false)
     }
   }

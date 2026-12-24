@@ -9,7 +9,7 @@ import { Row, RowGroup } from '../../components/layout'
 import { useConfirm } from '../../components/useConfirm'
 import { isGuest, signOut, unsyncedBeforeSignOut } from '../auth/auth'
 import CredentialsForm from '../auth/CredentialsForm'
-import { msg } from './msg'
+import { errorText } from '../../lib/errorText'
 import Saved, { type SaveSetting, type SettingKey } from './Saved'
 
 export default function AccountSection({
@@ -46,7 +46,7 @@ export default function AccountSection({
         return
       await signOut()
     } catch (e) {
-      onError(msg(e, 'Could not sign out'))
+      onError(errorText(e, 'Could not sign out'))
     }
   }
 

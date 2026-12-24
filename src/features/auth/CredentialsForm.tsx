@@ -6,6 +6,7 @@ import { Button } from '../../components/Button'
 import { Notice } from '../../components/layout'
 import { TextField } from '../../components/Field'
 import { emailError, PASSWORD_RULE, passwordError } from './validate'
+import { errorText } from '../../lib/errorText'
 
 export type CredentialsMode = 'signup' | 'signin' | 'upgrade'
 
@@ -60,7 +61,7 @@ export default function CredentialsForm({
       } else if ((await createProfile(email, password)) === 'confirm')
         setNotice(`Check ${email} for a link to confirm your profile. Your data stays on this device until then.`)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong')
+      setError(errorText(err, 'Something went wrong'))
     } finally {
       setBusy(false)
     }

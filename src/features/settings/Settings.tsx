@@ -13,7 +13,7 @@ import DangerZone from './DangerZone'
 import MedicationsSection from './MedicationsSection'
 import ReminderStatus from './ReminderStatus'
 import RemindersSection from './RemindersSection'
-import { msg } from './msg'
+import { errorText } from '../../lib/errorText'
 import type { SettingKey } from './Saved'
 
 export default function Settings() {
@@ -38,7 +38,7 @@ export default function Settings() {
       setProfileError(null)
     } catch (e) {
       console.error('profile load failed', e)
-      if (alive.current) setProfileError(msg(e, 'Could not load your profile'))
+      if (alive.current) setProfileError(errorText(e, 'Could not load your profile'))
     }
   }, [])
 
@@ -62,7 +62,7 @@ export default function Settings() {
         setSaved(Object.keys(patch)[0] as SettingKey)
       }
     } catch (e) {
-      setError(msg(e, 'Could not save'))
+      setError(errorText(e, 'Could not save'))
       if (seq === saveSeq.current) await loadProfile()
     }
   }

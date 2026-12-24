@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getProfile } from '../../data/profile'
 import type { Profile } from '../../lib/types'
+import { errorText } from '../../lib/errorText'
 
 export function useProfileState(): { profile: Profile | null; error: string | null; retry: () => void } {
   const [profile, setProfile] = useState<Profile | null>(null)
@@ -16,7 +17,7 @@ export function useProfileState(): { profile: Profile | null; error: string | nu
       },
       (e: unknown) => {
         console.error('profile load failed', e)
-        if (alive) setError(e instanceof Error ? e.message : 'Could not load your profile')
+        if (alive) setError(errorText(e, 'Could not load your profile'))
       },
     )
     return () => {

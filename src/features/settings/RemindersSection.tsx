@@ -6,7 +6,7 @@ import { deviceLabel, enablePushOnThisDevice, setDeviceEnabled } from '../../pus
 import { Button } from '../../components/Button'
 import { Row, RowGroup } from '../../components/layout'
 import type { useDeviceNotificationState } from '../notifications/useDeviceNotificationState'
-import { msg } from './msg'
+import { errorText } from '../../lib/errorText'
 import Saved, { type SaveSetting, type SettingKey } from './Saved'
 
 const SNOOZE = [5, 10, 15, 30, 60] as const
@@ -81,7 +81,7 @@ export default function RemindersSection({
         else onNotice(result === 'denied' ? 'Notifications are blocked for this site.' : 'This browser cannot receive notifications.')
       }
     } catch (e) {
-      onError(msg(e, 'Could not change notifications'))
+      onError(errorText(e, 'Could not change notifications'))
     }
     device.refresh()
     setPendingDevice(false)
@@ -94,7 +94,7 @@ export default function RemindersSection({
       const reg = await navigator.serviceWorker.ready
       await reg.showNotification('Test', { body: 'Notifications are working on this device.' })
     } catch (e) {
-      onError(msg(e, 'Could not show a test notification'))
+      onError(errorText(e, 'Could not show a test notification'))
     }
   }
 
@@ -137,7 +137,7 @@ export default function RemindersSection({
             desc="Set it to Unrestricted so a dose you mark on another device doesn't still ring on this phone."
             wide
           >
-            <Button onClick={() => void allowBackgroundUse().catch((e: unknown) => onError(msg(e, 'Could not open battery settings')))}>
+            <Button onClick={() => void allowBackgroundUse().catch((e: unknown) => onError(errorText(e, 'Could not open battery settings')))}>
               Set to Unrestricted
             </Button>
           </Row>
