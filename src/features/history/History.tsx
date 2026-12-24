@@ -16,6 +16,7 @@ import MonthView from './MonthView'
 import { planRunOut } from './runout'
 import { Legend } from './StatusIcon'
 import WeekView from './WeekView'
+import { errorText } from '../../lib/errorText'
 
 type View = 'week' | 'month'
 const VIEW_KEY = 'historyView'
@@ -72,7 +73,7 @@ export default function History() {
       },
       (e: unknown) => {
         if (!alive) return
-        setError(e instanceof Error ? e.message : 'Could not load history')
+        setError(errorText(e, 'Could not load history'))
         setLoaded(true)
       },
     )
@@ -111,7 +112,7 @@ export default function History() {
         await refreshPlan()
       }
     } catch (e) {
-      setSaveError(e instanceof Error ? e.message : 'Could not save that change')
+      setSaveError(errorText(e, 'Could not save that change'))
     } finally {
       setBusy(null)
     }

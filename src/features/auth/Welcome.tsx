@@ -4,6 +4,7 @@ import CredentialsForm from './CredentialsForm'
 import EmailLinkNotice from './EmailLinkNotice'
 import { Button } from '../../components/Button'
 import { Notice } from '../../components/layout'
+import { errorText } from '../../lib/errorText'
 
 export default function Welcome() {
   const [view, setView] = useState<'menu' | 'signup' | 'signin'>('menu')
@@ -28,7 +29,7 @@ export default function Welcome() {
           variant="primary"
           onClick={() => {
             setError(null)
-            continueAsGuest().catch((e: unknown) => setError(e instanceof Error ? e.message : 'Could not start'))
+            continueAsGuest().catch((e: unknown) => setError(errorText(e, 'Could not start')))
           }}
         >
           Start now

@@ -15,6 +15,7 @@ import { isStopped, nextDoseText } from './summary'
 import { Button } from '../../components/Button'
 import { Notice } from '../../components/layout'
 import { useConfirm } from '../../components/useConfirm'
+import { errorText } from '../../lib/errorText'
 
 export default function MedsList() {
   const profile = useProfile()
@@ -40,7 +41,7 @@ export default function MedsList() {
       setSchedules(s)
       setLoadError(null)
     } catch (e) {
-      setLoadError(e instanceof Error ? e.message : 'Could not load medications')
+      setLoadError(errorText(e, 'Could not load medications'))
     } finally {
       setLoaded(true)
     }
@@ -57,7 +58,7 @@ export default function MedsList() {
       await action()
       await load()
     } catch (e) {
-      setError(e instanceof Error ? e.message : fallback)
+      setError(errorText(e, fallback))
     }
   }
 

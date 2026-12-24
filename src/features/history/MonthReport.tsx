@@ -7,6 +7,7 @@ import { canShareFile, shareFile } from '../../native/shareFile'
 import type { DoseEvent, Medication } from '../../lib/types'
 import { dayHeading, fmt } from './status'
 import { type Counts, monthReport, reportText, reportTitle, takenPct } from './report'
+import { errorText } from '../../lib/errorText'
 
 const COLS = ['Scheduled', 'Taken', 'Skipped', 'Missed'] as const
 
@@ -52,7 +53,7 @@ export default function MonthReport(props: {
       await navigator.share({ title: `MedTracker dose report: ${title}`, text })
     } catch (e) {
       if (e instanceof Error && e.name === 'AbortError') return // share sheet closed
-      setError(e instanceof Error ? e.message : 'Could not share the report')
+      setError(errorText(e, 'Could not share the report'))
     }
   }
 

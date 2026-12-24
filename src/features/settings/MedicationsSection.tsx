@@ -4,7 +4,7 @@ import { canShareFile, shareFile } from '../../native/shareFile'
 import { Button } from '../../components/Button'
 import { Row, RowGroup } from '../../components/layout'
 import { BOM, csvBlob, toCsv } from './exportCsv'
-import { msg } from './msg'
+import { errorText } from '../../lib/errorText'
 import Saved, { type SaveSetting, type SettingKey } from './Saved'
 
 const PLAN_FILE = 'medtracker-plan.csv'
@@ -36,7 +36,7 @@ export default function MedicationsSection({
       // Revoking in the same task can cancel the download in Safari and Firefox.
       setTimeout(() => URL.revokeObjectURL(url), 0)
     } catch (e) {
-      onError(msg(e, 'Could not export'))
+      onError(errorText(e, 'Could not export'))
     }
   }
 

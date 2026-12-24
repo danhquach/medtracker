@@ -12,6 +12,7 @@ import NameAutocomplete from './NameAutocomplete'
 import ScheduleEditor from './ScheduleEditor'
 import { isStopped, stockUnit } from './summary'
 import { FORMS, clip, toMedInput, toScheduleInput, validateMed, type FieldErrors, type ScheduleDraft } from './validate'
+import { errorText } from '../../lib/errorText'
 
 export default function MedForm({
   med,
@@ -122,7 +123,7 @@ export default function MedForm({
         drafts.map(toScheduleInput),
       )
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'Could not save medication')
+      setSaveError(errorText(err, 'Could not save medication'))
     } finally {
       setSaving(false)
     }

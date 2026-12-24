@@ -4,6 +4,7 @@ import { Button } from '../../components/Button'
 import { Notice } from '../../components/layout'
 import { TextField } from '../../components/Field'
 import { PASSWORD_RULE, passwordError } from './validate'
+import { errorText } from '../../lib/errorText'
 
 export default function SetPasswordForm({ onDone }: { onDone?: () => void }) {
   const [password, setPw] = useState('')
@@ -27,7 +28,7 @@ export default function SetPasswordForm({ onDone }: { onDone?: () => void }) {
       setDone(true)
       onDone?.()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong')
+      setError(errorText(err, 'Something went wrong'))
     }
   }
 

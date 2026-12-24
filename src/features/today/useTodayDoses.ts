@@ -6,6 +6,7 @@ import type { DoseEvent, DoseStatus, Medication, Profile, Schedule } from '../..
 import { REMINDER_ACTED, withKeptTaps } from '../../native/reminders'
 import { closeDoseNotification, closeStaleNotifications } from '../../push/closeStale'
 import { localDayRange } from './dayRange'
+import { errorText } from '../../lib/errorText'
 
 /** Loads the meds, schedules and doses of the selected day, and owns the dose actions on them. */
 export function useTodayDoses(opts: {
@@ -46,7 +47,7 @@ export function useTodayDoses(opts: {
           setError(null)
         },
         (e: unknown) => {
-          if (id === requestId.current) setError(e instanceof Error ? e.message : 'Could not load doses')
+          if (id === requestId.current) setError(errorText(e, 'Could not load doses'))
         },
       )
     },
@@ -68,7 +69,7 @@ export function useTodayDoses(opts: {
         if (!(await setDoseStatus(dose.id, status))) failed = STALE_DOSE
         else if (status !== 'pending') void closeDoseNotification(dose.id) // an undone dose is due again
       } catch (e) {
-        failed = e instanceof Error ? e.message : 'Could not update dose'
+        failed = errorText(e, 'Could not update dose')
       }
       const { selected: day, tz: zone } = latest.current
       if (day && zone) await load(day, zone)
@@ -88,7 +89,7 @@ export function useTodayDoses(opts: {
         if (!(await snoozeDose(dose.id, minutes))) failed = STALE_DOSE
         else void closeDoseNotification(dose.id) // it comes back when the snooze ends
       } catch (e) {
-        failed = e instanceof Error ? e.message : 'Could not snooze dose'
+        failed = errorText(e, 'Could not snooze dose')
       }
       const { selected: day, tz: zone } = latest.current
       if (day && zone) await load(day, zone)

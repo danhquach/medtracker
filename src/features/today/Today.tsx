@@ -16,6 +16,7 @@ import NeedsAttention from './NeedsAttention'
 import { useNextDueTick, useTodayClock } from './useTodayClock'
 import { useTodayDoses } from './useTodayDoses'
 import WeekStrip from './WeekStrip'
+import { errorText } from '../../lib/errorText'
 
 export default function Today() {
   const { profile, error: profileError, retry: retryProfile } = useProfileState()
@@ -53,7 +54,7 @@ export default function Today() {
     try {
       await enablePushOnThisDevice(deviceLabel())
     } catch (e) {
-      setEnableError(e instanceof Error ? e.message : 'Could not turn on notifications')
+      setEnableError(errorText(e, 'Could not turn on notifications'))
     }
     refreshNotifications()
   }

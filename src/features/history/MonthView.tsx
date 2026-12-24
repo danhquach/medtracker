@@ -9,6 +9,7 @@ import MonthReport from './MonthReport'
 import PickedDay from './PickedDay'
 import { lastMonth, plannedByDay, type RunOutPlan } from './runout'
 import { dayHeading, dayOf, fmt, LEGEND, PLANNED, shownStatus, STATUS } from './status'
+import { errorText } from '../../lib/errorText'
 
 /** 'YYYY-MM' n months from `month`. */
 function addMonths(month: string, n: number): string {
@@ -58,7 +59,7 @@ export default function MonthView({
     let alive = true
     listDoses(localDayRange(first, tz).from, localDayRange(days[days.length - 1], tz).to).then(
       (d) => alive && setResult({ key, doses: d }),
-      (e: unknown) => alive && setResult({ key, error: e instanceof Error ? e.message : 'Could not load this month' }),
+      (e: unknown) => alive && setResult({ key, error: errorText(e, 'Could not load this month') }),
     )
     return () => {
       alive = false

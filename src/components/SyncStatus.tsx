@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Op } from '../data/offline/ops'
 import { dismissFailed, snapshot, subscribe, type SyncStatus as Status } from '../data/offline/sync'
+import { errorText } from '../lib/errorText'
 import { changes } from './syncCopy'
 import { Button } from './Button'
 
@@ -87,7 +88,7 @@ export default function SyncStatus() {
                   <li key={item.seq}>
                     <span>
                       {describe(op)}
-                      {name ? ` · ${name}` : ''} — {item.error}
+                      {name ? ` · ${name}` : ''} — {errorText(new Error(item.error), '')}
                     </span>
                     <Button onClick={() => void dismissFailed(item.seq)}>
                       Dismiss
