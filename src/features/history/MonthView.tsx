@@ -10,6 +10,7 @@ import PickedDay from './PickedDay'
 import { lastMonth, plannedByDay, type RunOutPlan } from './runout'
 import { dayHeading, dayOf, fmt, LEGEND, PLANNED, shownStatus, STATUS } from './status'
 import { errorText } from '../../lib/errorText'
+import { useDataVersion } from '../../data/useDataVersion'
 
 /** 'YYYY-MM' n months from `month`. */
 function addMonths(month: string, n: number): string {
@@ -32,6 +33,7 @@ export default function MonthView({
   const [month, setMonth] = useState(current)
   const [result, setResult] = useState<{ key: string; doses?: DoseEvent[]; error?: string } | null>(null)
   const [picked, setPicked] = useState<string | null>(null)
+  const version = useDataVersion()
   // Oldest month with dose records; undefined until known (or if the lookup fails), so paging isn't blocked.
   const [oldest, setOldest] = useState<string | undefined>()
   useEffect(() => {
@@ -43,7 +45,7 @@ export default function MonthView({
     return () => {
       alive = false
     }
-  }, [tz, current])
+  }, [tz, current, version])
 
   const first = `${month}-01`
   const days = useMemo(() => {
@@ -64,7 +66,7 @@ export default function MonthView({
     return () => {
       alive = false
     }
-  }, [key, first, days, tz])
+  }, [key, first, days, tz, version])
   const doses = result?.key === key ? (result.doses ?? null) : null
   const error = result?.key === key ? (result.error ?? null) : null
 

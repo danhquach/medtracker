@@ -119,6 +119,16 @@ describe('Settings', () => {
     expect((await screen.findByText('Saved')).closest('label')?.textContent).toContain('Nickname')
   })
 
+  it('a nickname the server refuses goes back to the saved one', async () => {
+    m.updateProfile.mockRejectedValue(new Error('refused'))
+    renderSettings()
+    await waitFor(() => expect((screen.getByLabelText(/Nickname/) as HTMLInputElement).value).toBe('Sam'))
+    fireEvent.change(screen.getByLabelText(/Nickname/), { target: { value: 'Bob' } })
+    fireEvent.blur(screen.getByLabelText(/Nickname/))
+    await screen.findByText('refused')
+    await waitFor(() => expect((screen.getByLabelText(/Nickname/) as HTMLInputElement).value).toBe('Sam'))
+  })
+
   it('does not save an unchanged nickname', async () => {
     await loaded()
     fireEvent.blur(screen.getByLabelText(/Nickname/))

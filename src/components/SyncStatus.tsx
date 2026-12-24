@@ -68,7 +68,9 @@ export default function SyncStatus() {
       ? s.pending > 0
         ? `Offline — ${changes(s.pending)} waiting`
         : 'Offline'
-      : null
+      : s.outdated
+        ? "Couldn't update. Showing saved data."
+        : null
   if (!line && failed.length === 0) return null
 
   return (

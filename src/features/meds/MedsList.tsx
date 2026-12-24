@@ -4,6 +4,7 @@ import { Empty, Loading } from '../../components/states'
 import { logPrnDose } from '../../data/doses'
 import { addStock, deleteMed, listMeds, listSchedules, saveMed, setPaused, stopMed, type MedInput, type ScheduleInput } from '../../data/meds'
 import { DEFAULT_TIME_ZONE } from '../../data/profile'
+import { useDataVersion } from '../../data/useDataVersion'
 import type { Medication, Schedule } from '../../lib/types'
 import { useGoBack } from '../../lib/useGoBack'
 import LoadError from '../auth/LoadError'
@@ -34,6 +35,7 @@ export default function MedsList() {
   const [confirm, confirmDialog] = useConfirm()
   const tz = profile?.time_zone ?? DEFAULT_TIME_ZONE
 
+  const version = useDataVersion()
   const load = useCallback(async () => {
     try {
       const [m, s] = await Promise.all([listMeds(), listSchedules()])
@@ -49,7 +51,7 @@ export default function MedsList() {
 
   useEffect(() => {
     queueMicrotask(() => void load())
-  }, [load])
+  }, [load, version])
 
   async function run(action: () => Promise<unknown>, fallback: string) {
     try {

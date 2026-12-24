@@ -37,7 +37,7 @@ export async function resetForSignOut(forUserId?: string, waitMs = 5000): Promis
   } finally {
     state.resetting = false
   }
-  state.status = { ...state.status, pending: 0, failed: [], needsSignIn: false }
+  state.status = { ...state.status, pending: 0, failed: [], needsSignIn: false, outdated: false }
   for (const fn of state.listeners) fn(state.status)
 }
 

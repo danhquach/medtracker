@@ -14,6 +14,7 @@ import MedicationsSection from './MedicationsSection'
 import ReminderStatus from './ReminderStatus'
 import RemindersSection from './RemindersSection'
 import { errorText } from '../../lib/errorText'
+import { useDataVersion } from '../../data/useDataVersion'
 import type { SettingKey } from './Saved'
 
 export default function Settings() {
@@ -28,13 +29,18 @@ export default function Settings() {
   const [profileError, setProfileError] = useState<string | null>(null)
   const alive = useRef(true)
   const saveSeq = useRef(0)
+  const loadedNickname = useRef('')
+  const version = useDataVersion()
 
-  const loadProfile = useCallback(async () => {
+  const loadProfile = useCallback(async (keepTyped = false) => {
+    const seq = saveSeq.current
     try {
       const p = await getProfile()
-      if (!alive.current) return
+      if (!alive.current || seq !== saveSeq.current) return // a setting saved meanwhile wins
       setProfile(p)
-      setNickname(p.nickname ?? '')
+      const before = loadedNickname.current
+      loadedNickname.current = p.nickname ?? ''
+      setNickname((typed) => (keepTyped && typed !== before ? typed : (p.nickname ?? '')))
       setProfileError(null)
     } catch (e) {
       console.error('profile load failed', e)
@@ -44,11 +50,11 @@ export default function Settings() {
 
   useEffect(() => {
     alive.current = true
-    queueMicrotask(() => void loadProfile())
+    queueMicrotask(() => void loadProfile(true)) // a background reload keeps what is being typed
     return () => {
       alive.current = false
     }
-  }, [loadProfile])
+  }, [loadProfile, version])
 
   // Every setting saves on change. Only the most recent save may write state; on failure, show what the server actually holds.
   async function save(patch: ProfilePatch) {
@@ -59,6 +65,7 @@ export default function Settings() {
       const row = await updateProfile(patch)
       if (seq === saveSeq.current) {
         setProfile(row)
+        loadedNickname.current = row.nickname ?? ''
         setSaved(Object.keys(patch)[0] as SettingKey)
       }
     } catch (e) {

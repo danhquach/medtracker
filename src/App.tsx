@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
 import { Link, matchPath, Navigate, NavLink, Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
 import { BackIcon, CalendarIcon, HistoryIcon, PillIcon, SettingsIcon } from './components/icons'
 import { Loading } from './components/states'
 import SyncStatus, { SyncingNote } from './components/SyncStatus'
-import { bootSession } from './data/boot'
+import { useBoot } from './data/useBoot'
 import EmailLinkNotice from './features/auth/EmailLinkNotice'
+import LoadError from './features/auth/LoadError'
 import Welcome from './features/auth/Welcome'
 import { useSession } from './features/auth/useSession'
 import History from './features/history/History'
@@ -15,19 +15,7 @@ import { dayParam, dayTitle } from './features/today/dayRange'
 import { useGoBack } from './lib/useGoBack'
 import './theme.css'
 import { Button } from './components/Button'
-
-function useBoot(userId: string | undefined): boolean {
-  const [readyFor, setReadyFor] = useState<string | null>(null)
-  useEffect(() => {
-    if (!userId) return
-    let alive = true
-    void bootSession().finally(() => alive && setReadyFor(userId))
-    return () => {
-      alive = false
-    }
-  }, [userId])
-  return !!userId && readyFor === userId
-}
+import { NO_CONNECTION } from './lib/errorText'
 
 // First match wins. `back` marks a sub-screen: the header shows a back arrow to that parent.
 const SCREENS: { path: string; title: string; back?: string }[] = [
@@ -66,7 +54,7 @@ function AppHeader() {
 
 export default function App() {
   const { loading, user } = useSession()
-  const ready = useBoot(user?.id)
+  const boot = useBoot(user?.id)
 
   if (loading)
     return (
@@ -81,7 +69,7 @@ export default function App() {
       <AppHeader />
       <SyncStatus />
       <EmailLinkNotice email={user.email} guest={!!user.is_anonymous} />
-      {ready ? (
+      {boot.phase === 'ready' ? (
         <Routes>
           <Route path="/" element={<Navigate to="/today" replace />} />
           <Route path="/today" element={<Today />} />
@@ -94,9 +82,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/today" replace />} />
         </Routes>
       ) : (
-        <main>
-          <Loading />
-        </main>
+        <main>{boot.phase === 'stalled' ? <LoadError message={NO_CONNECTION} onRetry={boot.retry} /> : <Loading />}</main>
       )}
       <nav className="tab-bar" aria-label="Main">
         <NavLink to="/today">

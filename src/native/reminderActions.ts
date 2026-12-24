@@ -49,9 +49,12 @@ export async function sendSavedActions(): Promise<void> {
   write(ACTIONS_KEY, left.length ? left : null)
 }
 
-/** Fresh server data is in: the taps the phone already sent show there now, so they are no longer kept. */
-export function dropSentActions(): void {
-  const left = read<SavedAction[]>(ACTIONS_KEY, []).filter((a) => !a.sent)
+/** The taps the phone has already sent, to be dropped once server data loaded after this is in. */
+export const sentActions = (): SavedAction[] => read<SavedAction[]>(ACTIONS_KEY, []).filter((a) => a.sent)
+
+/** Fresh server data is in: these sent taps show there now, so they are no longer kept. */
+export function dropSentActions(sent: SavedAction[]): void {
+  const left = read<SavedAction[]>(ACTIONS_KEY, []).filter((a) => !a.sent || !sent.some((s) => s.at === a.at && s.medId === a.medId))
   write(ACTIONS_KEY, left.length ? left : null)
 }
 

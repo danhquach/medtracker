@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { listDoses, setDoseStatus, snoozeDose, STALE_DOSE } from '../../data/doses'
 import { listMeds, listSchedules } from '../../data/meds'
 import { subscribe } from '../../data/offline/sync'
+import { useDataVersion } from '../../data/useDataVersion'
 import type { DoseEvent, DoseStatus, Medication, Profile, Schedule } from '../../lib/types'
 import { REMINDER_ACTED, withKeptTaps } from '../../native/reminders'
 import { closeDoseNotification, closeStaleNotifications } from '../../push/closeStale'
@@ -25,6 +26,7 @@ export function useTodayDoses(opts: {
   const [online, setOnline] = useState(true)
   useEffect(() => subscribe((s) => setOnline(s.online)), [])
 
+  const version = useDataVersion()
   const latest = useRef({ selected, tz })
   const requestId = useRef(0)
   useEffect(() => {
@@ -56,7 +58,7 @@ export function useTodayDoses(opts: {
 
   useEffect(() => {
     if (tz && selected) load(selected, tz)
-  }, [tz, selected, load])
+  }, [tz, selected, load, version])
 
   // Applies on screen right away; the reload afterwards confirms it (or reverts it on failure).
   const act = useCallback(

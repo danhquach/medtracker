@@ -16,7 +16,7 @@ vi.mock('../data/offline/sync', () => ({
   snapshot: () => Promise.resolve({ meds: [{ id: 'm1', name: 'Aspirin' }], schedules: [], doses: [], profile: null }),
 }))
 
-const base: Status = { online: true, syncing: false, pending: 0, failed: [], needsSignIn: false }
+const base: Status = { online: true, syncing: false, pending: 0, failed: [], needsSignIn: false, dataVersion: 0, outdated: false, }
 const set = (s: Partial<Status>) => {
   m.status = { ...base, ...s }
   act(() => m.listeners.forEach((fn) => fn(m.status)))
@@ -94,4 +94,12 @@ describe('SyncStatus', () => {
     expect(changes(1)).toBe('1 change')
     expect(changes(3)).toBe('3 changes')
   })
+})
+
+it('says when the data on screen could not be updated (MT-199)', () => {
+  render(<SyncStatus />)
+  set({ outdated: true })
+  expect(screen.getByRole('status').textContent).toBe("Couldn't update. Showing saved data.")
+  set({ online: false, outdated: true })
+  expect(screen.getByRole('status').textContent).toBe('Offline')
 })

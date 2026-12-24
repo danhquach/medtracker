@@ -42,6 +42,7 @@ vi.mock('../../data/doses', () => ({
 }))
 vi.mock('../../data/offline/sync', () => ({
   subscribe: (fn: (s: { online: boolean }) => void) => (fn({ online: api.online }), () => {}),
+  getStatus: () => ({ dataVersion: 0 }),
 }))
 
 const defaultDoses = () =>

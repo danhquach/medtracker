@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { dataChanged } from '../../data/offline/sync'
 import History from './History'
 
 const renderHistory = (path = '/history') =>
@@ -148,6 +149,24 @@ describe('History', () => {
     // Past day: back to pending reads as Missed straight away.
     await waitFor(() => expect(within(item).getByRole('img', { name: 'Missed' })).toBeTruthy())
     expect(api.closeOne).toHaveBeenCalledTimes(1) // due again: nothing to clear
+  })
+
+  it('a reload under way when a dose is marked never puts it back (MT-199)', async () => {
+    api.setDoseStatus.mockImplementation((id: string, status: string) => Promise.resolve(dose(id, 'm1', '2026-10-17T13:00:00Z', status)))
+    renderHistory('/history/m1')
+    const group = await screen.findByRole('group', { name: /Sat, Oct 17/ })
+    const pressed = (name: string) => within(screen.getByRole('group', { name: /Sat, Oct 17/ })).getByRole('button', { name }).getAttribute('aria-pressed')
+    const old = await api.listDoses()
+    const taken = old.map((d: { id: string }) => (d.id === 'd3' ? { ...d, status: 'taken' } : d))
+    let answer!: (rows: unknown) => void
+    api.listDoses.mockReset()
+    api.listDoses.mockReturnValueOnce(new Promise((r) => (answer = r))).mockResolvedValue(taken)
+    await act(() => dataChanged())
+    expect(api.listDoses).toHaveBeenCalled()
+    fireEvent.click(within(group).getByRole('button', { name: 'Taken' }))
+    await waitFor(() => expect(pressed('Taken')).toBe('true'))
+    await act(async () => answer(old))
+    expect(pressed('Taken')).toBe('true')
   })
 
   it('shows today\'s Not taken dose as Pending', async () => {

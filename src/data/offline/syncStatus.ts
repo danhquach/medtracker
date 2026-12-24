@@ -12,10 +12,17 @@ export async function emit(patch: Partial<SyncStatus> = {}): Promise<void> {
   state.status = {
     ...state.status,
     ...patch,
+    dataVersion: state.dataVersion,
     pending: items.filter((i) => i.state === 'pending').length,
     failed: items.filter((i) => i.state === 'failed'),
   }
   for (const fn of state.listeners) fn(state.status)
+}
+
+/** Newer data than the screens were given is saved: they read it again (see useDataVersion). */
+export function dataChanged(): Promise<void> {
+  state.dataVersion++
+  return emit()
 }
 
 export function subscribe(fn: (s: SyncStatus) => void): () => void {

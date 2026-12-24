@@ -6,7 +6,7 @@ import { fromServer } from '../data/offline/sync'
 import { getProfile } from '../data/profile'
 import { addDays, localDayRange, todayIn } from '../features/today/dayRange'
 import { planReminders, reminderId } from './plan'
-import { dropSentActions, sendSavedActions } from './reminderActions'
+import { dropSentActions, sendSavedActions, sentActions } from './reminderActions'
 import { ringCheck } from './reminderCheck'
 import {
   ACTION_TYPE, CHANNEL, DAYS, RUNG_KEY, enqueue, isNativeApp, liveRung, liveSnoozes, plugin, remindersEnabled, write,
@@ -34,9 +34,14 @@ async function runSync(): Promise<void> {
     const [meds, schedules, profile] = await Promise.all([listMeds(), listSchedules(), getProfile()])
     const tz = profile.time_zone
     const today = todayIn(tz, now)
-    const doses = await listDoses(localDayRange(addDays(today, -1), tz).from, localDayRange(addDays(today, DAYS), tz).to)
+    const from = localDayRange(addDays(today, -1), tz).from
+    const to = localDayRange(addDays(today, DAYS), tz).to
+    const sent = sentActions()
+    const doses = await listDoses(from, to)
     // A sent tap is dropped only once the server itself answered after it (not the cache): the server's state counts, even an undo made on another device.
-    if (fromServer(doses)) dropSentActions()
+    if (fromServer(doses)) dropSentActions(sent)
+    // Slow server: plan from the saved data now, and drop the taps when it does answer.
+    else if (sent.length) void listDoses(from, to, { wait: true }).then((d) => fromServer(d) && dropSentActions(sent), () => {})
     input = { meds, schedules, doses, timeZone: tz, repeatMinutes: profile.snooze_minutes }
   } catch (e) {
     // Signed out, or no data yet: keep what is scheduled rather than wiping it.
