@@ -19,11 +19,11 @@
     "postinstall": "patch-package"
   },
   "dependencies": {
-    "@capacitor/android": "8.7.1",
-    "@capacitor/core": "8.7.1",
-    "@capacitor/filesystem": "8.1.5",
-    "@capacitor/local-notifications": "8.3.1",
-    "@capacitor/share": "8.0.3",
+    "@capacitor/android": "9.2.1",
+    "@capacitor/core": "9.2.1",
+    "@capacitor/filesystem": "9.0.0",
+    "@capacitor/local-notifications": "9.0.1",
+    "@capacitor/share": "9.0.3",
     "@supabase/supabase-js": "2.120.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -33,7 +33,7 @@
     "workbox-strategies": "7.4.1"
   },
   "devDependencies": {
-    "@capacitor/cli": "8.7.1",
+    "@capacitor/cli": "9.2.1",
     "@playwright/test": "1.66.1",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
