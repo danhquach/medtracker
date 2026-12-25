@@ -20,6 +20,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(LabelReaderPlugin.class);
         registerPlugin(BackgroundUsePlugin.class);
         registerPlugin(AppVersionPlugin.class);
+        registerPlugin(ObtainiumPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         ControlPress press = new ControlPress();

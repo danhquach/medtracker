@@ -39,7 +39,7 @@ Android asks you to confirm the first time; after that Obtainium can update in t
 
 The app loads the live site, so a web change merged to `main` shows up the next time the app is opened or brought back to the front (online). It opens offline once it has been opened online. Rebuild the APK only for native changes: a plugin, permission, notification sound, icon or app name. A native change must also raise `versionCode` and `versionName` in `android/app/build.gradle`; CI fails the PR otherwise. Once merged, CI publishes the new version as a release.
 
-Settings → About shows the web app version (build date and commit) and, in the Android app, the installed APK's version and whether a newer one exists.
+Settings → About shows the web app version (build date and commit) and, in the Android app, the installed APK's version and whether a newer one exists. If so, **Update in Obtainium** (Android app 1.4 and later) opens Obtainium and has it check for the update.
 
 To build and install over USB instead (Android Studio's SDK and JDK 21; the Mac's debug key is the release key, so either installs over the other):
 
