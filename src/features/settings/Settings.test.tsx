@@ -30,6 +30,7 @@ const m = vi.hoisted(() => ({
   restricted: false,
   allowBackgroundUse: vi.fn(() => Promise.resolve()),
   android: false,
+  checkInObtainium: vi.fn(),
   installed: null as { name: string; code: number } | null,
 }))
 
@@ -57,6 +58,7 @@ vi.mock('../../native/backgroundUse', () => ({
 vi.mock('../../native/appVersion', () => ({
   isAndroidApp: () => m.android,
   installedAndroidVersion: () => Promise.resolve(m.installed),
+  checkInObtainium: m.checkInObtainium,
 }))
 vi.mock('../../native/shareFile', () => ({ canShareFile: () => m.canShare, shareFile: m.shareFile }))
 vi.mock('../../push/subscribe', () => ({
@@ -255,6 +257,29 @@ describe('Settings', () => {
     const about = screen.getByRole('region', { name: 'About' })
     expect(about.textContent).toContain('Web app version: 2026-12-24 (abc1234)')
     expect(about.textContent).not.toContain('Android')
+    expect(about.textContent).not.toContain('Obtainium')
+  })
+
+  it.each([
+    ['behind', { name: '1.1', code: 2 }],
+    ['too old to say', null],
+  ])('offers the update through Obtainium: %s (MT-217)', async (_, installed) => {
+    m.android = true
+    m.installed = installed
+    await loaded()
+    fireEvent.click(await screen.findByRole('button', { name: 'Update in Obtainium' }))
+    expect(m.checkInObtainium).toHaveBeenCalledOnce()
+    expect(screen.getByRole('link', { name: 'See the setup steps' }).getAttribute('href')).toBe(
+      'https://github.com/danhquach/medtracker#install-for-reminders',
+    )
+  })
+
+  it('does not mention Obtainium when the Android app is up to date (MT-217)', async () => {
+    m.android = true
+    m.installed = { name: '1.2', code: 3 }
+    await loaded()
+    expect(await screen.findByText(/Up to date/)).toBeTruthy()
+    expect(screen.queryByText(/Obtainium/)).toBeNull()
   })
 
   it.each([
