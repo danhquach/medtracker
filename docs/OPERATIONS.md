@@ -7,6 +7,7 @@ Owner/maintainer reference. New here? Start with the [README](../README.md).
 | [Environment files](#environment-files) | Setting up `.env*` |
 | [CI and branch rules](#ci-and-branch-rules) | A PR check fails or won't merge |
 | [Deploy](#deploy) | Setting up Supabase or GitHub Pages |
+| [Android releases](#android-releases) | An APK release fails, or the signing key moves |
 | [Troubleshooting reminders](#troubleshooting-reminders) | Pushes don't arrive |
 | [Daylight saving](#daylight-saving) | A dose time looks shifted around a clock change |
 | [Known risks](#known-risks) | Planning or debugging odd delays |
@@ -40,6 +41,7 @@ flowchart LR
     T["PR, push to main,<br/>or manual run"] --> B["Lint, unit, build"]
     B --> C["Lint, test, build<br/>(required check)"]
     C -->|main only| D["Deploy to<br/>GitHub Pages"]
+    C -->|"main, new<br/>Android version"| R["Release<br/>Android app"]
     M["Push to main"] --> U["Update behind PRs"]
     U -->|"merges main into<br/>auto-merge PRs"| T
 ```
@@ -49,6 +51,8 @@ flowchart LR
 | **Lint, unit, build** | `npm ci` → Android version check (PRs) → lint → type-check `src` + `tests` → unit tests → build. On `main`, builds for Pages (`build:pages`, base `/medtracker/`) and uploads the artifact. |
 | **Lint, test, build** | The required status check; passes only when the build job succeeded. |
 | **Deploy to GitHub Pages** | `main` only, after the check passes. |
+| **Build Android app (new version only)** | When `versionName` has no `android-v<version>` release yet: builds the unsigned release APK, on PRs too. No secrets. |
+| **Release Android app** | `main` only, after both: signs that APK, checks it and publishes the release. See [Android releases](#android-releases). |
 | **Update behind PRs** (`update-behind-prs.yml`) | On each push to `main`, merges `main` into every open PR with auto-merge on, so CI reruns and auto-merge can finish. PRs without auto-merge: click **Update branch**. |
 
 Workflow file: `.github/workflows/ci.yml` ([runs](https://github.com/danhquach/medtracker/actions/workflows/ci.yml)). The repo is public, so Actions minutes are free. CI does not run integration/e2e tests (they need secrets).
@@ -144,6 +148,25 @@ Served at `https://danhquach.github.io/medtracker/` (sub-path build via `VITE_BA
 | 6 | GitHub | Merge to `main` (or run "CI" manually on `main`); "Deploy to GitHub Pages" publishes after checks pass |
 
 `build:pages` copies `index.html` to `404.html` (SPA fallback) and adds `.nojekyll`. PR builds use base `/` and need no variables.
+
+---
+
+## Android releases
+
+Raising `versionCode` and `versionName` in `android/app/build.gradle` is what makes a release: after the merge, CI publishes `android-v<versionName>` and Obtainium on the phone picks it up ([setup](../README.md#install-for-reminders)). If the job fails, nothing is published; fix the cause and re-run it.
+
+`scripts/sign-android-release.sh` signs the APK and refuses it if the key, version or site is wrong, or if it is debuggable.
+
+**Signing key.** Android only installs an update signed with the same key as the installed app. The key is the debug keystore of the Mac that built the first APKs, `~/.android/debug.keystore`.
+
+- CI reads it from secret `ANDROID_KEYSTORE` (base64) in the `android-release` environment, which only accepts `main`. To set it again:
+  ```sh
+  base64 -i ~/.android/debug.keystore | gh secret set ANDROID_KEYSTORE --env android-release
+  ```
+- GitHub can't give a secret back, so keep an offline copy of the file. Without it, every phone has to uninstall and set the app up again.
+- Never commit it.
+
+**Google developer verification.** Google says it will check apps installed outside Play worldwide in 2027. For an unregistered app, installs and updates then need either USB (`adb`, exempt) or Android's one-time "advanced flow" for unverified apps left on. The alternative is a free limited distribution account (up to 50 devices, no government ID). Google's pages don't say whether an app signed with a debug key can be registered. As of 2026-12-25 nothing is needed. Check [Google's page](https://developer.android.com/developer-verification) if updates start to fail.
 
 ---
 

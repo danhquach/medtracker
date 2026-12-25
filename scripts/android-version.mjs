@@ -2,6 +2,8 @@
 // reads it, and the web build copies it in so Settings > About can tell whether the installed APK is the latest.
 // CI runs this on every PR and fails when a change needs a new APK but the version didn't go up:
 //   node scripts/android-version.mjs <base commit>
+// The release job (MT-206) asks for the version name:
+//   node scripts/android-version.mjs --name
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -12,7 +14,7 @@ const PLUGINS = 'android/capacitor.settings.gradle'
 /** The version set in build.gradle: `code` orders versions, `name` is what people see. */
 export function androidVersion(gradle) {
   const code = /^\s*versionCode\s+(\d+)\s*$/m.exec(gradle)?.[1]
-  const name = /^\s*versionName\s+"([^"]+)"\s*$/m.exec(gradle)?.[1]
+  const name = /^\s*versionName\s+"(\d+(?:\.\d+)*)"\s*$/m.exec(gradle)?.[1]
   if (!code || !name) throw new Error(`No versionCode or versionName found in ${GRADLE}`)
   return { code: Number(code), name }
 }
@@ -43,6 +45,10 @@ export function versionProblem(files, base, head) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  if (process.argv[2] === '--name') {
+    console.log(androidVersion(readFileSync(new URL(`../${GRADLE}`, import.meta.url), 'utf8')).name)
+    process.exit()
+  }
   const base = process.argv[2]
   if (!base) throw new Error('Usage: node scripts/android-version.mjs <base commit>')
   const cwd = fileURLToPath(new URL('../', import.meta.url))
