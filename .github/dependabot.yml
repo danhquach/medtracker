@@ -5,6 +5,10 @@ updates:
     schedule:
       interval: weekly
     groups:
+      # Apart from the rest: these change the APK, so CI wants a new Android version (MT-205).
+      capacitor:
+        patterns: ['@capacitor/*']
+        update-types: [minor, patch]
       minor-and-patch:
         update-types: [minor, patch]
   # Keeps the SHA pins in ci.yml current.

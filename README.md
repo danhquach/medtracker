@@ -29,7 +29,9 @@ Reminders need the app on your home screen.
 
 **Android app (sideloaded):** same app, but reminders are scheduled on the phone (exact time, offline, own chime). Needs Android Studio's SDK and JDK 21.
 
-The app loads the live site, so a web change merged to `main` shows up the next time the app is opened or brought back to the front (online). It opens offline once it has been opened online. Rebuild the APK only for native changes: a plugin, permission, notification sound, icon or app name.
+The app loads the live site, so a web change merged to `main` shows up the next time the app is opened or brought back to the front (online). It opens offline once it has been opened online. Rebuild the APK only for native changes: a plugin, permission, notification sound, icon or app name. A native change must also raise `versionCode` and `versionName` in `android/app/build.gradle`; CI fails the PR otherwise.
+
+Settings → About shows the web app version (build date and commit) and, in the Android app, the installed APK's version and whether a newer one exists.
 
 ```sh
 npm run android:apk        # live site (production data)

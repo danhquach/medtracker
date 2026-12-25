@@ -46,7 +46,7 @@ flowchart LR
 
 | Job / workflow | What it does |
 |---|---|
-| **Lint, unit, build** | `npm ci` → lint → type-check `src` + `tests` → unit tests → build. On `main`, builds for Pages (`build:pages`, base `/medtracker/`) and uploads the artifact. |
+| **Lint, unit, build** | `npm ci` → Android version check (PRs) → lint → type-check `src` + `tests` → unit tests → build. On `main`, builds for Pages (`build:pages`, base `/medtracker/`) and uploads the artifact. |
 | **Lint, test, build** | The required status check; passes only when the build job succeeded. |
 | **Deploy to GitHub Pages** | `main` only, after the check passes. |
 | **Update behind PRs** (`update-behind-prs.yml`) | On each push to `main`, merges `main` into every open PR with auto-merge on, so CI reruns and auto-merge can finish. PRs without auto-merge: click **Update branch**. |
