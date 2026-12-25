@@ -166,7 +166,7 @@ Raising `versionCode` and `versionName` in `android/app/build.gradle` is what ma
 - GitHub can't give a secret back, so keep an offline copy of the file. Without it, every phone has to uninstall and set the app up again.
 - Never commit it.
 
-**Google developer verification.** Google says it will check apps installed outside Play worldwide in 2027. For an unregistered app, installs and updates then need either USB (`adb`, exempt) or Android's one-time "advanced flow" for unverified apps left on. The alternative is a free limited distribution account (up to 50 devices, no government ID). Google's pages don't say whether an app signed with a debug key can be registered. As of 2026-12-25 nothing is needed. Check [Google's page](https://developer.android.com/developer-verification) if updates start to fail.
+**Google developer verification.** Google says it will check apps installed outside Play worldwide in 2027. For an unregistered app, installs and updates then need either USB (`adb`, exempt) or Android's one-time "advanced flow" for unverified apps left on. The alternative is a free limited distribution account (up to 50 devices, no government ID). Google's pages don't say whether an app signed with a debug key can be registered. Registering MedTracker may not be enough: Obtainium's developers say they won't register Obtainium, so it would need the advanced flow too. As of 2026-12-25 nothing is needed. Check [Google's page](https://developer.android.com/developer-verification) if updates start to fail.
 
 ---
 
