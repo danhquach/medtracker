@@ -18,6 +18,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(TapHapticsPlugin.class);
         registerPlugin(LabelReaderPlugin.class);
         registerPlugin(BackgroundUsePlugin.class);
+        registerPlugin(AppVersionPlugin.class);
         super.onCreate(savedInstanceState);
         ControlPress press = new ControlPress();
         bridge.getWebView().addJavascriptInterface(press, "MedTrackerPress");

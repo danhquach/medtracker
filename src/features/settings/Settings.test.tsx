@@ -29,6 +29,8 @@ const m = vi.hoisted(() => ({
   shareFile: vi.fn(() => Promise.resolve()),
   restricted: false,
   allowBackgroundUse: vi.fn(() => Promise.resolve()),
+  android: false,
+  installed: null as { name: string; code: number } | null,
 }))
 
 vi.mock('../auth/useSession', () => ({ useSession: () => ({ loading: false, user: m.session.user }) }))
@@ -52,6 +54,10 @@ vi.mock('../../native/backgroundUse', () => ({
   backgroundRestricted: () => Promise.resolve(m.restricted),
   allowBackgroundUse: m.allowBackgroundUse,
 }))
+vi.mock('../../native/appVersion', () => ({
+  isAndroidApp: () => m.android,
+  installedAndroidVersion: () => Promise.resolve(m.installed),
+}))
 vi.mock('../../native/shareFile', () => ({ canShareFile: () => m.canShare, shareFile: m.shareFile }))
 vi.mock('../../push/subscribe', () => ({
   enablePushOnThisDevice: m.enablePush,
@@ -73,6 +79,7 @@ beforeEach(() => {
   m.deviceState.state = 'off'
   m.canShare = false
   m.restricted = false
+  m.android = false
   m.getProfile.mockResolvedValue(profile)
   m.updateProfile.mockImplementation((patch) => Promise.resolve({ ...profile, ...patch }))
   m.invoke.mockResolvedValue({ data: {}, error: null })
@@ -241,6 +248,26 @@ describe('Settings', () => {
     expect(about.textContent).toContain(
       `Product data as of ${PRODUCT_DATA.generatedAt}. Contains information licensed under the Open Government Licence – Canada.`,
     )
+  })
+
+  it('shows the web version, and no Android version in a browser (MT-205)', async () => {
+    await loaded()
+    const about = screen.getByRole('region', { name: 'About' })
+    expect(about.textContent).toContain('Web app version: 2026-12-24 (abc1234)')
+    expect(about.textContent).not.toContain('Android')
+  })
+
+  it.each([
+    ['up to date', { name: '1.2', code: 3 }, '1.2 · Up to date'],
+    ['up to date when newer than this web build', { name: '1.3', code: 4 }, '1.3 · Up to date'],
+    ['behind', { name: '1.1', code: 2 }, '1.1 · Update available: 1.2'],
+    ['too old to say', null, 'Older version, update needed'],
+  ])('shows both versions in the Android app: %s (MT-205)', async (_, installed, text) => {
+    m.android = true
+    m.installed = installed
+    await loaded()
+    expect(await screen.findByText(`Android app version: ${text}`)).toBeTruthy()
+    expect(screen.getByText('Web app version: 2026-12-24 (abc1234)')).toBeTruthy()
   })
 
   it('shows the Android lock-screen and battery tip', async () => {
