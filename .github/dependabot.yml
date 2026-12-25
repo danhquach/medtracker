@@ -4,6 +4,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # Major versions need the migration guide and every package at once (MT-178).
+      - dependency-name: '@capacitor/*'
+        update-types: ['version-update:semver-major']
     groups:
       # Apart from the rest: these change the APK, so CI wants a new Android version (MT-205).
       capacitor:

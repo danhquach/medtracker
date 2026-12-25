@@ -11,10 +11,10 @@ index 0db6893..0938e18 100644
              android:name="com.capacitorjs.plugins.localnotifications.LocalNotificationRestoreReceiver"
              android:directBootAware="true"
 diff --git a/node_modules/@capacitor/local-notifications/android/src/main/kotlin/com/capacitorjs/plugins/localnotifications/LocalNotificationManager.kt b/node_modules/@capacitor/local-notifications/android/src/main/kotlin/com/capacitorjs/plugins/localnotifications/LocalNotificationManager.kt
-index 72c31a7..fbdbdce 100644
+index a8fc0f7..a790d76 100644
 --- a/node_modules/@capacitor/local-notifications/android/src/main/kotlin/com/capacitorjs/plugins/localnotifications/LocalNotificationManager.kt
 +++ b/node_modules/@capacitor/local-notifications/android/src/main/kotlin/com/capacitorjs/plugins/localnotifications/LocalNotificationManager.kt
-@@ -251,12 +251,17 @@ class LocalNotificationManager(
+@@ -248,12 +248,17 @@ class LocalNotificationManager(
          if (actionTypeId != null) {
              val actionGroup = storage.getActionGroup(actionTypeId)
              for (notificationAction in actionGroup) {
@@ -92,7 +92,7 @@ index 779b7b8..e3f6078 100644
          }
 diff --git a/node_modules/@capacitor/local-notifications/android/src/main/kotlin/com/capacitorjs/plugins/localnotifications/NotificationActionReceiver.kt b/node_modules/@capacitor/local-notifications/android/src/main/kotlin/com/capacitorjs/plugins/localnotifications/NotificationActionReceiver.kt
 new file mode 100644
-index 0000000..6b1adef
+index 0000000..e966100
 --- /dev/null
 +++ b/node_modules/@capacitor/local-notifications/android/src/main/kotlin/com/capacitorjs/plugins/localnotifications/NotificationActionReceiver.kt
 @@ -0,0 +1,219 @@
@@ -316,7 +316,7 @@ index 0000000..6b1adef
 +    }
 +}
 diff --git a/node_modules/@capacitor/local-notifications/android/src/main/kotlin/com/capacitorjs/plugins/localnotifications/TimedNotificationPublisher.kt b/node_modules/@capacitor/local-notifications/android/src/main/kotlin/com/capacitorjs/plugins/localnotifications/TimedNotificationPublisher.kt
-index 52def58..35916bf 100644
+index f1fb312..7086fc5 100644
 --- a/node_modules/@capacitor/local-notifications/android/src/main/kotlin/com/capacitorjs/plugins/localnotifications/TimedNotificationPublisher.kt
 +++ b/node_modules/@capacitor/local-notifications/android/src/main/kotlin/com/capacitorjs/plugins/localnotifications/TimedNotificationPublisher.kt
 @@ -9,6 +9,12 @@ import android.content.Context
@@ -435,7 +435,7 @@ index 52def58..35916bf 100644
      private fun rescheduleNotificationIfNeeded(context: Context, intent: Intent, id: Int): Boolean {
          val dateString = intent.getStringExtra(CRON_KEY) ?: return false
  
-@@ -79,5 +168,7 @@ class TimedNotificationPublisher : BroadcastReceiver() {
+@@ -88,5 +177,7 @@ class TimedNotificationPublisher : BroadcastReceiver() {
      companion object {
          const val NOTIFICATION_KEY = "NotificationPublisher.notification"
          const val CRON_KEY = "NotificationPublisher.cron"

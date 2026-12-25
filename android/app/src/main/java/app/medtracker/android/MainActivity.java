@@ -6,6 +6,7 @@ import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
+import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
@@ -20,6 +21,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(BackgroundUsePlugin.class);
         registerPlugin(AppVersionPlugin.class);
         super.onCreate(savedInstanceState);
+        EdgeToEdge.enable(this);
         ControlPress press = new ControlPress();
         bridge.getWebView().addJavascriptInterface(press, "MedTrackerPress");
         bridge.getWebView().setOnLongClickListener((v) -> press.onControl);
