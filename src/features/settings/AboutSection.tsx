@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Button } from '../../components/Button'
-import { checkInObtainium, installedAndroidVersion, isAndroidApp, type AndroidVersion } from '../../native/appVersion'
+import { Notice } from '../../components/layout'
+import { errorText } from '../../lib/errorText'
+import { installedAndroidVersion, isAndroidApp, type AndroidVersion } from '../../native/appVersion'
+import { canOpenObtainium, checkInObtainium } from '../../native/obtainium'
 import { PRODUCT_DATA } from '../dinLookup/dataVersion'
 
 // Set by vite.config.ts at build time, so they describe the running build and work offline.
@@ -25,6 +28,7 @@ function androidText(installed: AndroidVersion | null): string {
 
 export default function AboutSection() {
   const [installed, setInstalled] = useState<AndroidVersion | null | undefined>(undefined) // undefined: not known yet, or not the Android app
+  const [updateError, setUpdateError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!isAndroidApp()) return
@@ -44,10 +48,22 @@ export default function AboutSection() {
       {installed !== undefined && <p className="muted">Android app version: {androidText(installed)}</p>}
       {installed !== undefined && isBehind(installed) && (
         <>
-          <Button onClick={checkInObtainium}>Update in Obtainium</Button>
+          {canOpenObtainium() ? (
+            <Button
+              onClick={() => {
+                setUpdateError(null)
+                checkInObtainium().catch((e: unknown) => setUpdateError(errorText(e, 'Could not open Obtainium')))
+              }}
+            >
+              Update in Obtainium
+            </Button>
+          ) : (
+            <p className="muted">Open Obtainium to update.</p>
+          )}
           <p className="muted">
             Obtainium not set up? <a href={OBTAINIUM_SETUP}>See the setup steps</a>
           </p>
+          {updateError && <Notice tone="error">{updateError}</Notice>}
         </>
       )}
       <p className="muted">
