@@ -30,6 +30,8 @@ const m = vi.hoisted(() => ({
   restricted: false,
   allowBackgroundUse: vi.fn(() => Promise.resolve()),
   android: false,
+  canOpenObtainium: true,
+  checkInObtainium: vi.fn(() => Promise.resolve()),
   installed: null as { name: string; code: number } | null,
 }))
 
@@ -58,6 +60,10 @@ vi.mock('../../native/appVersion', () => ({
   isAndroidApp: () => m.android,
   installedAndroidVersion: () => Promise.resolve(m.installed),
 }))
+vi.mock('../../native/obtainium', () => ({
+  canOpenObtainium: () => m.canOpenObtainium,
+  checkInObtainium: m.checkInObtainium,
+}))
 vi.mock('../../native/shareFile', () => ({ canShareFile: () => m.canShare, shareFile: m.shareFile }))
 vi.mock('../../push/subscribe', () => ({
   enablePushOnThisDevice: m.enablePush,
@@ -80,6 +86,7 @@ beforeEach(() => {
   m.canShare = false
   m.restricted = false
   m.android = false
+  m.canOpenObtainium = true
   m.getProfile.mockResolvedValue(profile)
   m.updateProfile.mockImplementation((patch) => Promise.resolve({ ...profile, ...patch }))
   m.invoke.mockResolvedValue({ data: {}, error: null })
@@ -255,6 +262,40 @@ describe('Settings', () => {
     const about = screen.getByRole('region', { name: 'About' })
     expect(about.textContent).toContain('Web app version: 2026-12-24 (abc1234)')
     expect(about.textContent).not.toContain('Android')
+    expect(about.textContent).not.toContain('Obtainium')
+  })
+
+  it('opens Obtainium to update, or says why it could not (MT-217)', async () => {
+    m.android = true
+    m.installed = { name: '1.1', code: 2 }
+    m.checkInObtainium.mockRejectedValueOnce(new Error("Obtainium isn't installed"))
+    await loaded()
+    fireEvent.click(await screen.findByRole('button', { name: 'Update in Obtainium' }))
+    expect((await screen.findByRole('alert')).textContent).toContain("Obtainium isn't installed")
+    fireEvent.click(screen.getByRole('button', { name: 'Update in Obtainium' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(m.checkInObtainium).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('link', { name: 'See the setup steps' }).getAttribute('href')).toBe(
+      'https://github.com/danhquach/medtracker#install-for-reminders',
+    )
+  })
+
+  it('has no button in an Android app that cannot open Obtainium (MT-217)', async () => {
+    m.android = true
+    m.installed = null
+    m.canOpenObtainium = false
+    await loaded()
+    expect(await screen.findByText('Open Obtainium to update.')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'See the setup steps' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Update in Obtainium' })).toBeNull()
+  })
+
+  it('does not mention Obtainium when the Android app is up to date (MT-217)', async () => {
+    m.android = true
+    m.installed = { name: '1.2', code: 3 }
+    await loaded()
+    expect(await screen.findByText(/Up to date/)).toBeTruthy()
+    expect(screen.queryByText(/Obtainium/)).toBeNull()
   })
 
   it.each([
