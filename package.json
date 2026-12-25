@@ -19,7 +19,7 @@
     "postinstall": "patch-package"
   },
   "dependencies": {
-    "@capacitor/android": "8.7.1",
+    "@capacitor/android": "9.2.0",
     "@capacitor/core": "8.7.1",
     "@capacitor/filesystem": "8.1.5",
     "@capacitor/local-notifications": "8.3.1",
