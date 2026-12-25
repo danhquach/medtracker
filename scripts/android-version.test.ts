@@ -21,6 +21,7 @@ describe('Android version check (MT-205)', () => {
 
   it('fails loudly when the version is missing', () => {
     expect(() => androidVersion('android {}')).toThrow(/versionCode/)
+    expect(() => androidVersion('versionCode 2\nversionName "1.1-beta"')).toThrow(/versionName/)
   })
 
   it('lets a web-only change through without a new version', () => {
