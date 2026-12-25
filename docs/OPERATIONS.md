@@ -69,6 +69,7 @@ Workflow file: `.github/workflows/ci.yml` ([runs](https://github.com/danhquach/m
 |---|---|---|
 | `main` | `protect-main` | PR required · no force-push or deletion · squash or merge commits · stale reviews dismissed · conversations resolved · required check "Lint, test, build" (strict: branch up to date) · no approval required |
 | Tags `v*` | `protect-release-tags` | Admins only |
+| Tags `android-v*` | `protect-android-release-tags` | Can't be moved or deleted, no exceptions · creating is allowed, so CI can release |
 
 ---
 
