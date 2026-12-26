@@ -14,6 +14,46 @@ function keyBytes(b64url: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0))
 }
 
+// Whose reminders this browser should have: set while they are on, cleared by turning them off or
+// signing out. A lost subscription is only reconnected for this user, never for someone who didn't ask.
+const WANTED_KEY = 'medtracker.push.user'
+
+function setWanted(userId: string | null): void {
+  try {
+    if (userId) localStorage.setItem(WANTED_KEY, userId)
+    else localStorage.removeItem(WANTED_KEY)
+  } catch {
+    // storage blocked: reminders still work, they just can't reconnect on their own
+  }
+}
+
+// Counts turn-offs and sign-outs, so a check that started before one can't undo it when it finishes.
+let forgets = 0
+
+function forgetWanted(): void {
+  forgets++
+  setWanted(null)
+}
+
+/** Remembers the signed-in user, unless reminders were turned off or signed out since `since` was read. */
+async function rememberWanted(since: number): Promise<void> {
+  const userId = await currentUserId()
+  if (since === forgets) setWanted(userId)
+}
+
+async function currentUserId(): Promise<string | null> {
+  return (await supabase.auth.getSession()).data.session?.user.id ?? null
+}
+
+async function isWanted(): Promise<boolean> {
+  try {
+    const wanted = localStorage.getItem(WANTED_KEY)
+    return wanted !== null && wanted === (await currentUserId())
+  } catch {
+    return false
+  }
+}
+
 async function currentSubscription(): Promise<PushSubscription | null> {
   const reg = await navigator.serviceWorker.getRegistration()
   return (await reg?.pushManager.getSubscription()) ?? null
@@ -22,8 +62,15 @@ async function currentSubscription(): Promise<PushSubscription | null> {
 export async function enablePushOnThisDevice(label: string): Promise<'ok' | 'denied' | 'unsupported'> {
   if (isNativeApp()) return enableReminders()
   if (!supported()) return 'unsupported'
+  const since = forgets
   const permission = await Notification.requestPermission()
   if (permission !== 'granted') return 'denied'
+  await subscribeAndClaim(label)
+  await rememberWanted(since)
+  return 'ok'
+}
+
+async function subscribeAndClaim(label: string, stillWanted?: () => Promise<boolean>): Promise<void> {
   const reg = await navigator.serviceWorker.ready
   const sub =
     (await reg.pushManager.getSubscription()) ??
@@ -33,6 +80,7 @@ export async function enablePushOnThisDevice(label: string): Promise<'ok' | 'den
     }))
   const keys = sub.toJSON().keys
   if (!keys?.p256dh || !keys.auth) throw new Error('Push subscription is missing its keys')
+  if (stillWanted && !(await stillWanted())) throw new Error('Reminders were turned off while reconnecting')
   const { error } = await supabase.rpc('claim_push_endpoint', {
     p_endpoint: sub.endpoint,
     p_p256dh: keys.p256dh,
@@ -40,33 +88,58 @@ export async function enablePushOnThisDevice(label: string): Promise<'ok' | 'den
     p_label: label,
   })
   if (error) throw error
-  return 'ok'
+}
+
+let reconnecting: Promise<void> | null = null
+
+/** Replaces a subscription the browser dropped or the server pruned as dead. Concurrent callers share one run. */
+function reconnect(): Promise<void> {
+  reconnecting ??= (async () => {
+    // Still held here but gone from the server: its endpoint is dead, so get a new one.
+    await (await currentSubscription())?.unsubscribe()
+    await subscribeAndClaim(deviceLabel(), isWanted)
+  })().finally(() => (reconnecting = null))
+  return reconnecting
 }
 
 /** Flips `enabled` on this browser's row. Turning on needs a subscription: use enablePushOnThisDevice first. */
 export async function setDeviceEnabled(enabled: boolean): Promise<void> {
   if (isNativeApp()) return setRemindersEnabled(enabled)
   if (!supported()) return
+  if (enabled) await rememberWanted(forgets)
+  else forgetWanted()
   const sub = await currentSubscription()
   if (!sub) return
   const { error } = await supabase.from('push_subscriptions').update({ enabled }).eq('endpoint', sub.endpoint)
   if (error) throw error
 }
 
+/** Also reconnects reminders that were on but lost their subscription (iOS can drop it silently). */
 export async function getDeviceState(): Promise<DeviceState> {
   if (isNativeApp()) return nativeDeviceState()
   if (!supported()) return 'unsupported'
   if (Notification.permission === 'denied') return 'denied'
   if (Notification.permission !== 'granted') return 'off'
+  const since = forgets
   try {
     const sub = await currentSubscription()
-    if (!sub) return 'off'
-    const { data, error } = await supabase
-      .from('push_subscriptions')
-      .select('enabled')
-      .eq('endpoint', sub.endpoint)
-      .maybeSingle()
-    return !error && data?.enabled ? 'on' : 'off'
+    if (sub) {
+      const { data, error } = await supabase
+        .from('push_subscriptions')
+        .select('enabled')
+        .eq('endpoint', sub.endpoint)
+        .maybeSingle()
+      if (error) return 'off'
+      if (data) {
+        // Also covers devices turned on before this was remembered.
+        if (data.enabled) await rememberWanted(since)
+        else setWanted(null)
+        return data.enabled ? 'on' : 'off'
+      }
+    }
+    if (!(await isWanted())) return 'off'
+    await reconnect()
+    return 'on'
   } catch {
     return 'off'
   }
@@ -75,6 +148,7 @@ export async function getDeviceState(): Promise<DeviceState> {
 const REMOVE_TIMEOUT_MS = 3000
 
 async function removeNow(): Promise<void> {
+  await reconnecting?.catch(() => {}) // so a subscription being made right now is removed too
   const reg = await navigator.serviceWorker.getRegistration()
   const sub = (await reg?.pushManager.getSubscription()) ?? null
   if (sub) {
@@ -102,6 +176,7 @@ async function removeNow(): Promise<void> {
 export async function removeThisDeviceSubscription(timeoutMs = REMOVE_TIMEOUT_MS): Promise<void> {
   if (isNativeApp()) return forgetReminders().catch((e: unknown) => console.error('could not clear reminders', e))
   if (!supported()) return
+  forgetWanted()
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     await Promise.race([removeNow(), new Promise<void>((resolve) => (timer = setTimeout(resolve, timeoutMs)))])
