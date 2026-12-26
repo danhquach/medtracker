@@ -19,7 +19,7 @@ describe('app icons (MT-70)', () => {
   const all = Object.entries(icons() as Record<string, Buffer>)
 
   it('covers the web icons and every Android density', () => {
-    expect(all).toHaveLength(2 + 5 * 5)
+    expect(all).toHaveLength(3 + 5 * 5)
   })
 
   it.each(all)('%s matches scripts/make-icons.mjs (run it after changing the pill)', (path, bytes) => {
