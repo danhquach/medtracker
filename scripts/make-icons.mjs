@@ -1,6 +1,7 @@
 // Generates every app icon from one drawing (two-tone capsule across a clock ring, MT-70), using
 // only Node built-ins. public/favicon.svg is the same drawing by hand; keep the two in step.
 // - public/icon-192.png, icon-512.png (web app: drawing on a dark square)
+// - public/apple-touch-icon.png (iPhone/iPad home screen, linked from index.html; iOS rounds the corners)
 // - Android launcher icons per density: legacy square + round, adaptive foreground, themed (monochrome)
 // - Android notification status-bar icon (white capsule, drawable-*/ic_stat_pill.png)
 // Run: node scripts/make-icons.mjs
@@ -123,6 +124,7 @@ const DENSITIES = { mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 }
 export function icons() {
   const out = {}
   for (const s of [192, 512]) out[`public/icon-${s}.png`] = png(s, { tile: 'square' })
+  out['public/apple-touch-icon.png'] = png(180, { tile: 'square' })
   for (const [d, k] of Object.entries(DENSITIES)) {
     out[`${RES}/mipmap-${d}/ic_launcher.png`] = png(48 * k, { tile: 'square' })
     out[`${RES}/mipmap-${d}/ic_launcher_round.png`] = png(48 * k, { tile: 'circle' })
